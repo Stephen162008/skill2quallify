@@ -1,63 +1,17 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { RoleProtectedRoute } from './components/RoleProtectedRoute';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { CandidateLoginPage, CandidateSignupPage } from './pages/auth/CandidateAuthPages';
+import { AssessorLoginPage, AssessorSignupPage } from './pages/auth/AssessorAuthPages';
+import { AdminLoginPage } from './pages/auth/AdminLoginPage';
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/auth/PasswordResetPages';
 import { CandidateDashboard } from './pages/CandidateDashboard';
 import { AssessorDashboard } from './pages/AssessorDashboard';
 import { AssessmentWorkspace } from './pages/AssessmentWorkspace';
 import { CompetencyProfilePage } from './pages/CompetencyProfilePage';
 import { AdminDashboard } from './pages/AdminDashboard';
-import type { UserRole } from './types/database';
-
-function ProtectedRoute({
-  allowedRoles,
-  children,
-}: {
-  allowedRoles: UserRole[];
-  children: React.ReactNode;
-}) {
-  const { profile, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center text-[14px] text-[#4B5565]">
-        Loading SkillBridge...
-      </div>
-    );
-  }
-
-  if (!profile) {
-    return <Navigate to="/login" replace />;
-  }
-
-  if (!allowedRoles.includes(profile.role)) {
-    const home =
-      profile.role === 'admin'
-        ? '/admin'
-        : profile.role === 'assessor'
-        ? '/assessor'
-        : '/candidate';
-    return (
-      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4">
-        <div className="max-w-md bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-3">
-          <h1 className="text-[18px] font-medium text-[#111827]">Access restricted</h1>
-          <p className="text-[14px] text-[#4B5565]">
-            Your account role ({profile.role}) does not have permission to open this workspace.
-          </p>
-          <Link
-            to={home}
-            className="inline-flex h-9 px-4 rounded-[8px] bg-[#1E40AF] text-white text-[13px] font-medium items-center"
-          >
-            Return to your dashboard
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  return <>{children}</>;
-}
 
 export function App() {
   return (
@@ -65,47 +19,61 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+
+          {/* Role selector & role-specific auth routes (NO public /signup/admin route) */}
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/login/candidate" element={<CandidateLoginPage />} />
+          <Route path="/signup/candidate" element={<CandidateSignupPage />} />
+          <Route path="/login/assessor" element={<AssessorLoginPage />} />
+          <Route path="/signup/assessor" element={<AssessorSignupPage />} />
+          <Route path="/login/admin" element={<AdminLoginPage />} />
+
+          {/* Shared password reset flow */}
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+          {/* Role-protected workspaces */}
           <Route
             path="/candidate"
             element={
-              <ProtectedRoute allowedRoles={['candidate']}>
+              <RoleProtectedRoute allowedRoles={['candidate']}>
                 <CandidateDashboard />
-              </ProtectedRoute>
+              </RoleProtectedRoute>
             }
           />
           <Route
             path="/assessor"
             element={
-              <ProtectedRoute allowedRoles={['assessor']}>
+              <RoleProtectedRoute allowedRoles={['assessor']}>
                 <AssessorDashboard />
-              </ProtectedRoute>
+              </RoleProtectedRoute>
             }
           />
           <Route
             path="/assessor/assessment/:assessmentId"
             element={
-              <ProtectedRoute allowedRoles={['assessor']}>
+              <RoleProtectedRoute allowedRoles={['assessor']}>
                 <AssessmentWorkspace />
-              </ProtectedRoute>
+              </RoleProtectedRoute>
             }
           />
           <Route
             path="/profile/:assessmentId"
             element={
-              <ProtectedRoute allowedRoles={['candidate', 'assessor', 'admin']}>
+              <RoleProtectedRoute allowedRoles={['candidate', 'assessor', 'admin']}>
                 <CompetencyProfilePage />
-              </ProtectedRoute>
+              </RoleProtectedRoute>
             }
           />
           <Route
             path="/admin"
             element={
-              <ProtectedRoute allowedRoles={['admin']}>
+              <RoleProtectedRoute allowedRoles={['admin']}>
                 <AdminDashboard />
-              </ProtectedRoute>
+              </RoleProtectedRoute>
             }
           />
+
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { offlineDb, countPendingSyncForUser } from '../lib/offlineDb';
@@ -35,6 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [failedSyncCount, setFailedSyncCount] = useState(0);
   const [conflictSyncCount, setConflictSyncCount] = useState(0);
+  const loadedUserIdRef = useRef<string | null>(null);
 
   const refreshSyncCounts = useCallback(async (uid?: string) => {
     const targetId = uid || user?.id || profile?.id;
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (error) throw error;
       const loaded = data as Profile;
+      loadedUserIdRef.current = userId;
       setProfile(loaded);
       setIsOfflineSession(false);
       localStorage.setItem(LAST_USER_STORAGE_KEY, userId);
@@ -156,6 +158,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (nextSession?.user) {
         const uid = nextSession.user.id;
+        // Avoid unmounting the active page when Supabase re-emits SIGNED_IN / TOKEN_REFRESHED on tab focus
+        if (loadedUserIdRef.current === uid) {
+          setLoading(false);
+          return;
+        }
         setLoading(true);
         // Defer DB fetch out of Supabase's auth lock callback
         setTimeout(() => {
@@ -165,6 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
         }, 0);
       } else if (navigator.onLine) {
+        loadedUserIdRef.current = null;
         setProfile(null);
         setIsOfflineSession(false);
         setPendingSyncCount(0);
@@ -193,6 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // IMPORTANT: Never silently delete unsynced IndexedDB drafts or syncQueue items on logout!
     // They remain safely partitioned by ownerUserId in IndexedDB until that user logs back in.
     localStorage.removeItem(LAST_USER_STORAGE_KEY);
+    loadedUserIdRef.current = null;
     if (navigator.onLine) {
       await supabase.auth.signOut();
     }

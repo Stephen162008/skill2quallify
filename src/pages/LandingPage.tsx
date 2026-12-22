@@ -70,7 +70,7 @@ export function LandingPage() {
                   Log in
                 </Link>
                 <Link
-                  to="/login?mode=register"
+                  to="/signup/candidate"
                   className="h-10 px-4 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] text-white text-[14px] font-medium inline-flex items-center transition-colors whitespace-nowrap"
                 >
                   I’m a worker
@@ -102,14 +102,14 @@ export function LandingPage() {
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                 <Link
-                  to="/login?mode=register"
+                  to="/signup/candidate"
                   className="min-h-[44px] px-5 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] text-white text-[15px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>I’m a worker</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
                 </Link>
                 <Link
-                  to="/login"
+                  to="/login/assessor"
                   className="min-h-[44px] px-5 rounded-[8px] bg-white hover:bg-[#ECEFF4] border border-[#111827]/15 text-[#111827] text-[15px] font-medium inline-flex items-center justify-center transition-colors"
                 >
                   I’m an assessor
@@ -374,7 +374,7 @@ export function LandingPage() {
                   </ul>
                 </div>
                 <Link
-                  to="/login?mode=register"
+                  to="/signup/candidate"
                   className="text-[14px] font-medium text-[#1E40AF] hover:underline inline-flex items-center gap-1"
                 >
                   <span>I’m a worker</span>
@@ -397,7 +397,7 @@ export function LandingPage() {
                   </ul>
                 </div>
                 <Link
-                  to="/login"
+                  to="/login/assessor"
                   className="text-[14px] font-medium text-[#1E40AF] hover:underline inline-flex items-center gap-1"
                 >
                   <span>I’m an assessor</span>

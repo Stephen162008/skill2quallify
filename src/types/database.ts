@@ -1,5 +1,7 @@
 export type UserRole = 'candidate' | 'assessor' | 'admin';
 
+export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
+
 export type AssessmentStatus =
   | 'not_started'
   | 'in_progress'
@@ -23,6 +25,9 @@ export interface Profile {
   full_name: string;
   role: UserRole;
   assessor_approved: boolean;
+  account_status?: AccountStatus;
+  assessor_reg_id?: string;
+  assessor_sector?: string;
   phone: string;
   location: string;
   created_at: string;

@@ -249,9 +249,23 @@ export function AdminDashboard() {
                       <div className="text-[12px] text-[#6B7487]">
                         {p.email} · <span className="capitalize text-[#111827]">{p.role}</span>
                         {p.role === 'assessor' && (
-                          <span> · {p.assessor_approved ? 'Approved' : 'Disabled / pending'}</span>
+                          <span>
+                            {' '}·{' '}
+                            {p.assessor_approved && p.account_status === 'active'
+                              ? 'Active (Approved)'
+                              : p.account_status === 'pending_verification'
+                              ? 'Pending verification'
+                              : 'Disabled'}
+                          </span>
                         )}
                       </div>
+                      {p.role === 'assessor' && (p.assessor_reg_id || p.assessor_sector) && (
+                        <div className="text-[12px] text-[#4B5565] mt-0.5 font-mono">
+                          {p.assessor_reg_id ? `Reg ID: ${p.assessor_reg_id}` : ''}
+                          {p.assessor_reg_id && p.assessor_sector ? ' · ' : ''}
+                          {p.assessor_sector || ''}
+                        </div>
+                      )}
                     </div>
 
                     {p.role !== 'admin' && (
