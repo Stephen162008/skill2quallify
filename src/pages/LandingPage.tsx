@@ -227,10 +227,10 @@ export function LandingPage() {
                 </div>
                 <div>
                   <div className="text-[15px] font-medium text-[#111827]">
-                    Step 04 · Optional AI summary and human sign-off
+                    Step 04 · Optional local AI assistance and human sign-off
                   </div>
                   <p className="text-[14px] text-[#4B5565] mt-0.5 leading-relaxed">
-                    When online and configured, DeepSeek can summarize the assessor’s text notes and flag missing evidence. The human assessor accepts or overrides with a reason and signs off the final profile.
+                    When running with the local Ollama AI service on the assessor’s laptop, a local model can summarize the assessor’s text notes and flag missing evidence. The human assessor accepts or overrides with a reason and signs off the final profile.
                   </p>
                 </div>
               </div>

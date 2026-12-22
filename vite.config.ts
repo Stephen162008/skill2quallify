@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const localAiProxyTarget = process.env.LOCAL_AI_PROXY_TARGET || 'http://127.0.0.1:8787';
+
 export default defineConfig({
   plugins: [
     react(),
@@ -13,7 +15,8 @@ export default defineConfig({
       manifest: {
         name: 'SkillBridge — RPL Skill Assessment',
         short_name: 'SkillBridge',
-        description: 'AI-assisted skill assessment tool for Recognition of Prior Learning with human assessor sign-off and offline capture.',
+        description:
+          'AI-assisted skill assessment tool for Recognition of Prior Learning with human assessor sign-off and offline capture.',
         theme_color: '#1E40AF',
         background_color: '#F5F7FA',
         display: 'standalone',
@@ -56,5 +59,22 @@ export default defineConfig({
     port: 5173,
     host: true,
     allowedHosts: true,
+    proxy: {
+      '/api/local-ai': {
+        target: localAiProxyTarget,
+        changeOrigin: false,
+      },
+    },
+  },
+  preview: {
+    port: 4173,
+    host: true,
+    allowedHosts: true,
+    proxy: {
+      '/api/local-ai': {
+        target: localAiProxyTarget,
+        changeOrigin: false,
+      },
+    },
   },
 });

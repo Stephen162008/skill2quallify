@@ -42,6 +42,11 @@ import type {
   QualificationFramework,
 } from '../types/database';
 
+const LOCAL_AI_BASE_URL =
+  ((import.meta.env.VITE_LOCAL_AI_URL as string | undefined) || '/api/local-ai').replace(/\/+$/, '');
+
+type LocalAIHealthState = 'checking' | 'ready' | 'unavailable' | 'model_missing' | 'auth_required';
+
 function isValidAIFeedback(obj: unknown): obj is AIFeedback {
   if (!obj || typeof obj !== 'object') return false;
   const o = obj as Record<string, unknown>;
@@ -96,6 +101,10 @@ export function AssessmentWorkspace() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiHealthState, setAiHealthState] = useState<LocalAIHealthState>('checking');
+  const [aiConfiguredModel, setAiConfiguredModel] = useState<string>('gemma4:26b');
+  const [aiHealthMessage, setAiHealthMessage] = useState<string | null>(null);
+  const [aiTimeoutSeconds, setAiTimeoutSeconds] = useState<number>(180);
   const [uploading, setUploading] = useState(false);
   const [signingOff, setSigningOff] = useState(false);
   const [syncStateLabel, setSyncStateLabel] = useState<
@@ -296,9 +305,76 @@ export function AssessmentWorkspace() {
     setLoading(false);
   }, [assessmentId, userId, activeCompId, populateFormForCompetency]);
 
+  const checkLocalAIStatus = useCallback(async () => {
+    setAiHealthState('checking');
+    setAiHealthMessage(null);
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      const token = sessData.session?.access_token;
+      if (!token) {
+        setAiHealthState('auth_required');
+        setAiHealthMessage('Sign in online as an approved assessor to verify local AI access.');
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      const res = await fetch(`${LOCAL_AI_BASE_URL}/health`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        ollama_reachable?: boolean;
+        configured_model?: string;
+        model_available?: boolean;
+        timeout_seconds?: number;
+        error?: string;
+      };
+
+      if (payload.configured_model) setAiConfiguredModel(payload.configured_model);
+      if (typeof payload.timeout_seconds === 'number') setAiTimeoutSeconds(payload.timeout_seconds);
+
+      if (res.status === 401 || res.status === 403) {
+        setAiHealthState('auth_required');
+        setAiHealthMessage(payload.error || 'Approved assessor authorization required.');
+        return;
+      }
+      if (!res.ok) {
+        setAiHealthState('unavailable');
+        setAiHealthMessage(payload.error || 'Local AI backend returned an error.');
+        return;
+      }
+
+      if (!payload.ollama_reachable) {
+        setAiHealthState('unavailable');
+        setAiHealthMessage(payload.error || 'Ollama is not reachable on this laptop.');
+      } else if (!payload.model_available) {
+        setAiHealthState('model_missing');
+        setAiHealthMessage(
+          payload.error || `Configured model "${payload.configured_model || 'gemma4:26b'}" is not listed in Ollama.`
+        );
+      } else {
+        setAiHealthState('ready');
+        setAiHealthMessage(null);
+      }
+    } catch {
+      setAiHealthState('unavailable');
+      setAiHealthMessage(
+        'Local AI backend is not reachable from this browser. Start "npm run ai:server" and Ollama on your laptop, or continue manually.'
+      );
+    }
+  }, []);
+
   useEffect(() => {
     loadWorkspace();
   }, [assessmentId, userId]);
+
+  useEffect(() => {
+    checkLocalAIStatus();
+  }, [checkLocalAIStatus, isOnline]);
 
   const activeComp = competencies.find((c) => c.id === activeCompId) || null;
   const activeEval = activeCompId ? evaluations[activeCompId] : undefined;
@@ -465,36 +541,56 @@ export function AssessmentWorkspace() {
   };
 
   const handleRequestAIFeedback = async () => {
-    if (!isOnline || !assessmentId || !activeComp) return;
+    if (!assessmentId || !activeComp) return;
 
     setAiLoading(true);
     setFeedbackBanner(null);
+    const controller = new AbortController();
+    const clientTimeoutMs = Math.max(190_000, (aiTimeoutSeconds + 15) * 1000);
+    const timeout = setTimeout(() => controller.abort(), clientTimeoutMs);
+
     try {
-      // Save current text observations first so the Edge Function evaluates up-to-date notes
+      const { data: sessData } = await supabase.auth.getSession();
+      const accessToken = sessData.session?.access_token;
+      if (!accessToken) {
+        throw new Error('Active assessor session is required to authorize local AI requests.');
+      }
+
+      // Save current text observations first so the local backend evaluates up-to-date notes
       await handleSaveCompetency();
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
-
-      const { data, error } = await supabase.functions.invoke('deepseek-assess', {
-        body: {
+      const res = await fetch(`${LOCAL_AI_BASE_URL}/assess`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
           assessment_id: assessmentId,
           competency_id: activeComp.id,
           question_responses: questionResponses,
           checklist_results: checklistResults,
           assessor_observations: assessorObservations,
           evidence_notes: evidenceNotes,
-        },
+        }),
       });
 
-      clearTimeout(timeout);
+      const data = (await res.json().catch(() => ({}))) as {
+        feedback?: unknown;
+        error?: string;
+        code?: string;
+      };
 
-      if (error) {
-        throw new Error(error.message || 'AI Edge Function returned an error.');
+      if (!res.ok) {
+        if (data.code === 'OLLAMA_UNAVAILABLE' || data.code === 'MODEL_NOT_FOUND') {
+          void checkLocalAIStatus();
+        }
+        throw new Error(data.error || `Local AI service returned HTTP ${res.status}.`);
       }
 
       if (!data?.feedback || !isValidAIFeedback(data.feedback)) {
-        throw new Error('AI response did not match the expected structured format.');
+        throw new Error('Local AI output did not match the expected structured format.');
       }
 
       setAiFeedback(data.feedback);
@@ -504,25 +600,28 @@ export function AssessmentWorkspace() {
               ...prev,
               [activeComp.id]: {
                 ...prev[activeComp.id],
-                ai_feedback: data.feedback,
+                ai_feedback: data.feedback as AIFeedback,
               },
             }
           : prev
       );
       setFeedbackBanner({
         type: 'info',
-        text: 'AI evidence summary generated. Review carefully — your human decision remains independent and final.',
+        text: 'Local AI summary generated. Review carefully — your human decision remains independent and final.',
       });
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'AI assistance is currently unavailable. Continue using the manual assessment controls.';
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const msg = isAbort
+        ? `Request timed out waiting for local model "${aiConfiguredModel}".`
+        : err instanceof Error
+        ? err.message
+        : 'Local AI service is currently unavailable.';
       setFeedbackBanner({
         type: 'error',
-        text: `AI assistance unavailable: ${msg} You can complete the assessment manually without AI.`,
+        text: `Local AI assistance unavailable: ${msg} You can complete the assessment manually without AI.`,
       });
     } finally {
+      clearTimeout(timeout);
       setAiLoading(false);
     }
   };
@@ -578,7 +677,7 @@ export function AssessmentWorkspace() {
       }));
       setFeedbackBanner({
         type: 'success',
-        text: `Uploaded "${file.name}". Note: DeepSeek evaluates text observations only — describe what you observed in this media in your assessor notes.`,
+        text: `Uploaded "${file.name}". Note: Local AI evaluates text observations only — describe what you observed in this media in your assessor notes.`,
       });
     } catch (err) {
       setFeedbackBanner({
@@ -1076,53 +1175,96 @@ export function AssessmentWorkspace() {
                     </div>
                   )}
 
-                  {/* AI Assistance Section */}
-                  <div className="p-4 rounded-[10px] bg-[#EFF6FF]/60 border border-[#BFDBFE] space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[14px] font-medium text-[#1E40AF] flex items-center gap-1.5">
-                          <Sparkles className="w-4 h-4" strokeWidth={1.5} />
-                          <span>DeepSeek evidence assistant (advisory only)</span>
+                  {/* Local AI Assistance Section */}
+                  <div className="p-4 rounded-[10px] bg-[#F5F7FA] border border-[#111827]/12 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[14px] font-medium text-[#111827] inline-flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4 text-[#1E40AF]" strokeWidth={1.5} />
+                            <span>Local AI assistance</span>
+                          </span>
+                          <span className="font-mono text-[12px] text-[#4B5565] px-2 py-0.5 rounded-[6px] bg-white border border-[#111827]/10">
+                            {aiConfiguredModel}
+                          </span>
+                          {aiHealthState === 'ready' && (
+                            <span className="text-[12px] font-medium text-[#15803D] px-2 py-0.5 rounded-[6px] bg-[#F0FDF4] border border-[#BBF7D0]">
+                              Local service ready
+                            </span>
+                          )}
+                          {aiHealthState === 'checking' && (
+                            <span className="text-[12px] text-[#4B5565] px-2 py-0.5 rounded-[6px] bg-white border border-[#111827]/10">
+                              Checking local service
+                            </span>
+                          )}
+                          {aiHealthState === 'model_missing' && (
+                            <span className="text-[12px] font-medium text-[#B45309] px-2 py-0.5 rounded-[6px] bg-[#FFFBEB] border border-[#FDE68A]">
+                              Model not found in Ollama
+                            </span>
+                          )}
+                          {(aiHealthState === 'unavailable' || aiHealthState === 'auth_required') && (
+                            <span className="text-[12px] font-medium text-[#B91C1C] px-2 py-0.5 rounded-[6px] bg-[#FEF2F2] border border-[#FECACA]">
+                              {aiHealthState === 'auth_required' ? 'Authorization required' : 'Local service unavailable'}
+                            </span>
+                          )}
                         </div>
-                        <p className="text-[12px] text-[#4B5565] mt-0.5">
-                          Summarizes only the recorded text evidence and flags missing proof. Never replaces human judgment.
+                        <p className="text-[12px] text-[#4B5565]">
+                          Advisory text-only summary running via local Ollama on this laptop. Hosted Supabase Auth/Database are still used to verify your assessor session. Never overwrites your human decision.
                         </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!isOnline || aiLoading}
-                        onClick={handleRequestAIFeedback}
-                        className="h-9 px-3.5 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        {aiLoading ? (
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
-                        ) : !isOnline ? (
-                          <WifiOff className="w-3.5 h-3.5" strokeWidth={1.5} />
-                        ) : (
-                          <Sparkles className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        {aiHealthMessage && (
+                          <p className="text-[12px] text-[#B45309]">{aiHealthMessage}</p>
                         )}
-                        <span>
-                          {aiLoading
-                            ? 'Analyzing evidence...'
-                            : isOnline
-                            ? 'Request AI feedback'
-                            : 'Requires internet'}
-                        </span>
-                      </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void checkLocalAIStatus()}
+                          disabled={aiHealthState === 'checking' || aiLoading}
+                          className="h-9 px-3 rounded-[8px] border border-[#111827]/15 bg-white hover:bg-[#ECEFF4] disabled:opacity-50 text-[#111827] text-[12px] font-medium transition-colors"
+                        >
+                          Recheck
+                        </button>
+                        <button
+                          type="button"
+                          disabled={aiLoading || aiHealthState !== 'ready'}
+                          onClick={handleRequestAIFeedback}
+                          className="h-9 px-3.5 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          {aiLoading ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
+                          ) : aiHealthState !== 'ready' ? (
+                            <WifiOff className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          )}
+                          <span>
+                            {aiLoading
+                              ? 'Running local model...'
+                              : 'Request local AI feedback'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
+                    {aiLoading && (
+                      <div className="p-3 rounded-[8px] bg-white border border-[#111827]/10 text-[12px] text-[#4B5565]">
+                        Running <span className="font-mono text-[#111827]">{aiConfiguredModel}</span> locally via Ollama. Initial model loading on a 12 GB VRAM GPU can take 30–90 seconds. You may also skip AI and record your human decision directly below.
+                      </div>
+                    )}
+
                     {aiFeedback && (
-                      <div className="bg-white rounded-[8px] border border-[#BFDBFE] p-4 space-y-3 text-[13px]">
+                      <div className="bg-white rounded-[8px] border border-[#111827]/12 p-4 space-y-3 text-[13px]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-[#111827]">
-                            AI-suggested status:{' '}
+                            AI-suggested status (advisory only):{' '}
                             <span className="font-mono text-[#1E40AF]">
                               {aiFeedback.suggested_status}
                             </span>
                           </span>
                           {aiFeedback.model && (
                             <span className="font-mono text-[11px] text-[#6B7487]">
-                              Model: {aiFeedback.model}
+                              Local model: {aiFeedback.model}
                             </span>
                           )}
                         </div>

@@ -123,6 +123,7 @@ export interface AIFeedback {
   reasoning: string;
   evidence_references: string[];
   model?: string;
+  provider?: string;
   generated_at?: string;
 }
 

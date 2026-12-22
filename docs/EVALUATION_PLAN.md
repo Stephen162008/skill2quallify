@@ -13,7 +13,7 @@ Measure whether structured rubrics and evidence-based AI assistance in SkillBrid
 - **Conditions:**
   - **Condition A (Baseline — Unassisted):** Assessors review candidate dossiers and record competency decisions using standard free-form notes without SkillBridge rubrics or AI summaries.
   - **Condition B (Rubric-Assisted):** Assessors use SkillBridge's structured criteria, practical checklists, and evidence-stage labels without AI.
-  - **Condition C (Rubric + Advisory AI):** Assessors use SkillBridge with DeepSeek evidence summaries and mandatory override reasons.
+  - **Condition C (Rubric + Advisory AI):** Assessors use SkillBridge with local Ollama evidence summaries and mandatory override reasons.
 - **Controlling Memory & Order Effects:**
   - Use a **counterbalanced crossover design** (Latin square) across assessors and split equivalent case sets so no assessor scores the exact same candidate twice under two conditions within a short interval.
   - Randomize case order per assessor to mitigate fatigue and learning effects.
