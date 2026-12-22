@@ -71,11 +71,59 @@ export interface CachedUserSession {
   cachedAt: string;
 }
 
+export interface CandidateOfflineExperienceDraft {
+  operationId: string;
+  ownerUserId: string;
+  experienceId?: string | null;
+  expectedVersion: number;
+  payload: {
+    experience_type:
+      | 'employment'
+      | 'apprenticeship'
+      | 'informal_work'
+      | 'self_learning'
+      | 'independent_practical_work'
+      | 'other';
+    job_role: string;
+    occupation: string;
+    organisation: string;
+    location: string;
+    start_date: string | null;
+    end_date: string | null;
+    duration_months: number;
+    activities: string;
+    tasks_performed: string;
+    tools_used: string;
+    techniques_applied: string;
+    responsibilities: string;
+    description: string;
+    status: 'draft' | 'submitted';
+  };
+  status: SyncItemStatus;
+  errorMessage?: string;
+  conflictServerSnapshot?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  retryCount: number;
+}
+
+export interface OfflineSyncHistoryItem {
+  id: string;
+  ownerUserId: string;
+  operationId: string;
+  entityType: string;
+  outcome: 'synced' | 'conflict' | 'failed';
+  detail: string;
+  timestamp: string;
+}
+
 class SkillBridgeOfflineDB extends Dexie {
   cachedWorkspaces!: Table<CachedAssessorWorkspace, string>;
   draftEvaluations!: Table<LocalEvaluationDraft, string>;
   syncQueue!: Table<SyncQueueItem, string>;
   cachedSessions!: Table<CachedUserSession, string>;
+  candidateExperienceQueue!: Table<CandidateOfflineExperienceDraft, string>;
+  syncHistory!: Table<OfflineSyncHistoryItem, string>;
 
   constructor() {
     super('SkillBridgeOfflineDB_v1');
@@ -84,6 +132,14 @@ class SkillBridgeOfflineDB extends Dexie {
       draftEvaluations: 'key, ownerUserId, assessmentId, [ownerUserId+assessmentId]',
       syncQueue: 'operationId, ownerUserId, status, assessmentId, [ownerUserId+status]',
       cachedSessions: 'userId',
+    });
+    this.version(2).stores({
+      cachedWorkspaces: 'key, ownerUserId, assessmentId',
+      draftEvaluations: 'key, ownerUserId, assessmentId, [ownerUserId+assessmentId]',
+      syncQueue: 'operationId, ownerUserId, status, assessmentId, [ownerUserId+status]',
+      cachedSessions: 'userId',
+      candidateExperienceQueue: 'operationId, ownerUserId, status',
+      syncHistory: 'id, ownerUserId, timestamp',
     });
   }
 }
@@ -104,9 +160,13 @@ export async function countPendingSyncForUser(ownerUserId: string): Promise<{
   conflict: number;
   total: number;
 }> {
-  const items = await offlineDb.syncQueue.where('ownerUserId').equals(ownerUserId).toArray();
-  const pending = items.filter((i) => i.status === 'pending' || i.status === 'syncing').length;
-  const failed = items.filter((i) => i.status === 'failed').length;
-  const conflict = items.filter((i) => i.status === 'conflict').length;
-  return { pending, failed, conflict, total: items.length };
+  const [items, candItems] = await Promise.all([
+    offlineDb.syncQueue.where('ownerUserId').equals(ownerUserId).toArray(),
+    offlineDb.candidateExperienceQueue.where('ownerUserId').equals(ownerUserId).toArray(),
+  ]);
+  const all = [...items, ...candItems];
+  const pending = all.filter((i) => i.status === 'pending' || i.status === 'syncing').length;
+  const failed = all.filter((i) => i.status === 'failed').length;
+  const conflict = all.filter((i) => i.status === 'conflict').length;
+  return { pending, failed, conflict, total: all.length };
 }

@@ -5,6 +5,7 @@ import { LandingPage } from './pages/LandingPage';
 import {
   AboutPage,
   HowItWorksPage,
+  PublicQualificationsPage,
   FaqPage,
   ContactHelpPage,
   PrivacyPolicyPage,
@@ -15,11 +16,11 @@ import { CandidateLoginPage, CandidateSignupPage } from './pages/auth/CandidateA
 import { AssessorLoginPage, AssessorSignupPage } from './pages/auth/AssessorAuthPages';
 import { AdminLoginPage } from './pages/auth/AdminLoginPage';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/auth/PasswordResetPages';
-import { CandidateDashboard } from './pages/CandidateDashboard';
-import { AssessorDashboard } from './pages/AssessorDashboard';
+import { CandidatePortal } from './pages/candidate/CandidatePortal';
+import { AssessorPortal } from './pages/assessor/AssessorPortal';
 import { AssessmentWorkspace } from './pages/AssessmentWorkspace';
 import { CompetencyProfilePage } from './pages/CompetencyProfilePage';
-import { AdminDashboard } from './pages/AdminDashboard';
+import { AdminPortal } from './pages/admin/AdminGovernanceAndPortal';
 
 export function App() {
   return (
@@ -29,6 +30,7 @@ export function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/how-it-works" element={<HowItWorksPage />} />
+          <Route path="/qualifications" element={<PublicQualificationsPage />} />
           <Route path="/faqs" element={<FaqPage />} />
           <Route path="/contact" element={<ContactHelpPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
@@ -48,10 +50,10 @@ export function App() {
 
           {/* Role-protected workspaces */}
           <Route
-            path="/candidate"
+            path="/candidate/*"
             element={
               <RoleProtectedRoute allowedRoles={['candidate']}>
-                <CandidateDashboard />
+                <CandidatePortal />
               </RoleProtectedRoute>
             }
           />
@@ -59,7 +61,7 @@ export function App() {
             path="/assessor"
             element={
               <RoleProtectedRoute allowedRoles={['assessor']}>
-                <AssessorDashboard />
+                <AssessorPortal />
               </RoleProtectedRoute>
             }
           />
@@ -80,10 +82,10 @@ export function App() {
             }
           />
           <Route
-            path="/admin"
+            path="/admin/*"
             element={
               <RoleProtectedRoute allowedRoles={['admin']}>
-                <AdminDashboard />
+                <AdminPortal />
               </RoleProtectedRoute>
             }
           />

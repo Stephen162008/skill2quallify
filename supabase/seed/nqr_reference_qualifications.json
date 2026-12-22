@@ -1,0 +1,70 @@
+{
+  "dataset_version": "2026-12-22",
+  "disclaimer": "Public catalog reference compiled from official Indian Sector Skill Council (SSC) and NQR public listings. Scoring rubrics are marked illustrative until an authorised Awarding Body (AB) or Assessment Agency (AA) uploads an approved assessment framework.",
+  "sources": [
+    "https://www.nqr.gov.in/",
+    "https://kaushalverse.ncvet.gov.in/",
+    "https://www.sscamh.com/",
+    "https://www.psscindia.org/",
+    "https://www.essc-india.org/",
+    "https://www.wmpsc.in/"
+  ],
+  "qualifications": [
+    {
+      "slug": "nqr-amh-q1947-self-employed-tailor",
+      "title": "Self Employed Tailor (NQR Public Reference)",
+      "qualification_code": "AMH/Q1947",
+      "nqr_code": "QG-2.5-AP-01868-2024-V1.1-AMHSSC",
+      "trade": "Tailor",
+      "sector": "Apparel, Made-Ups & Home Furnishing",
+      "occupation": "Sewing / Tailoring",
+      "nsqf_level": "2.5",
+      "awarding_body_slug": "amhssc",
+      "source_url": "https://www.sscamh.com/",
+      "verification_status": "public_reference_verified",
+      "nos_units": ["AMH/N1947", "AMH/N1948", "AMH/N1949", "AMH/N1950", "AMH/N0102", "AMH/N0104"]
+    },
+    {
+      "slug": "nqr-pss-q6001-electrician-domestic",
+      "title": "Electrician Domestic Solutions (NQR Public Reference)",
+      "qualification_code": "PSS/Q6001",
+      "nqr_code": null,
+      "trade": "Electrician",
+      "sector": "Power",
+      "occupation": "Domestic Electrical Installation & Maintenance",
+      "nsqf_level": "3",
+      "awarding_body_slug": "pssc",
+      "source_url": "https://www.psscindia.org/",
+      "verification_status": "public_reference_verified",
+      "nos_units": ["PSS/N6001", "PSS/N6002", "PSS/N6003", "PSS/N2001", "PSS/N6005", "PSS/N1336"]
+    },
+    {
+      "slug": "nqr-ele-q5804-electrician-industrial",
+      "title": "Electrician – Industrial Automation (NQR Public Reference)",
+      "qualification_code": "ELE/Q5804",
+      "nqr_code": null,
+      "trade": "Electrician",
+      "sector": "Electronics",
+      "occupation": "Industrial Electrical & Automation Maintenance",
+      "nsqf_level": "4",
+      "awarding_body_slug": "essci",
+      "source_url": "https://www.essc-india.org/",
+      "verification_status": "public_reference_verified",
+      "nos_units": ["ELE/N5806", "ELE/N5805", "ELE/N1002", "DGT/VSQ/N0102"]
+    },
+    {
+      "slug": "nqr-psc-q0104-plumber-general",
+      "title": "Plumber – General (NQR Public Reference)",
+      "qualification_code": "PSC/Q0104",
+      "nqr_code": "QG-04-PL-03441-2024-V2-WMPS",
+      "trade": "Plumber",
+      "sector": "Water Management & Plumbing",
+      "occupation": "Plumbing Installation & Maintenance",
+      "nsqf_level": "4",
+      "awarding_body_slug": "wmpsc",
+      "source_url": "https://www.wmpsc.in/",
+      "verification_status": "public_reference_verified",
+      "nos_units": ["PSC/Q0104-U1", "PSC/Q0104-U2", "PSC/N0136"]
+    }
+  ]
+}
