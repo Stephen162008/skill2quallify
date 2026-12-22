@@ -6,6 +6,7 @@ import {
   validateAssessInput,
   checkOllamaHealth,
   callLocalOllamaAssessment,
+  callLocalOllamaCandidateSkills,
   type RubricContext,
 } from './ai-logic.ts';
 
@@ -216,6 +217,45 @@ async function authenticateApprovedAssessor(authHeader: string | undefined) {
   }
 }
 
+async function authenticateCandidate(authHeader: string | undefined) {
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+    return {
+      ok: false as const,
+      statusCode: 503,
+      error: 'Local AI backend is missing Supabase configuration.',
+    };
+  }
+  if (!authHeader || !authHeader.startsWith('Bearer ') || authHeader.length < 20) {
+    return { ok: false as const, statusCode: 401, error: 'Missing or invalid Authorization token.' };
+  }
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: authHeader } },
+  });
+  try {
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData?.user) {
+      return { ok: false as const, statusCode: 401, error: 'Invalid or expired session token.' };
+    }
+    const userId = userData.user.id;
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .single();
+    if (!profile || profile.role !== 'candidate') {
+      return { ok: false as const, statusCode: 403, error: 'Only candidates can run skill identification here.' };
+    }
+    return { ok: true as const, supabase, userId };
+  } catch {
+    return {
+      ok: false as const,
+      statusCode: 503,
+      error: 'Could not reach Supabase to verify your session.',
+    };
+  }
+}
+
 export function createLocalAIServer() {
   return http.createServer(async (req, res) => {
     const started = Date.now();
@@ -411,6 +451,75 @@ export function createLocalAIServer() {
       console.log(
         `[local-ai] POST /assess -> 200 (model=${OLLAMA_MODEL}, total=${aiRes.metrics.totalMs}ms)`
       );
+      return;
+    }
+
+    if (method === 'POST' && urlPath === '/api/local-ai/identify-skills') {
+      const auth = await authenticateCandidate(req.headers.authorization);
+      if (!auth.ok) {
+        sendJson(res, auth.statusCode, { error: auth.error }, cors);
+        console.log(`[local-ai] POST /identify-skills -> ${auth.statusCode}`);
+        return;
+      }
+
+      if (isRateLimited(`cand-skills:${auth.userId}`, 10, 5 * 60_000)) {
+        sendJson(res, 429, { error: 'Too many requests. Please wait a moment.' }, cors);
+        return;
+      }
+
+      const { data: cp, error: cpErr } = await auth.supabase
+        .from('candidate_profiles')
+        .select('trade, years_experience, work_history, claimed_skills, previous_training, self_declaration_notes')
+        .eq('user_id', auth.userId)
+        .maybeSingle();
+
+      if (cpErr || !cp) {
+        sendJson(
+          res,
+          400,
+          { error: 'Please save your work experience profile before running skill identification.' },
+          cors
+        );
+        return;
+      }
+
+      const aiRes = await callLocalOllamaCandidateSkills({
+        ollamaBaseUrl: OLLAMA_BASE_URL,
+        model: OLLAMA_MODEL,
+        timeoutMs: OLLAMA_TIMEOUT_MS,
+        experienceBundle: cp as Record<string, unknown>,
+      });
+
+      if (!aiRes.ok) {
+        sendJson(res, aiRes.statusCode, { error: aiRes.error, code: aiRes.code, model: OLLAMA_MODEL }, cors);
+        console.log(`[local-ai] POST /identify-skills -> ${aiRes.statusCode} (${aiRes.code})`);
+        return;
+      }
+
+      await auth.supabase.from('candidate_identified_skills').delete().eq('user_id', auth.userId);
+      const rowsToInsert = aiRes.skills.map((s) => ({
+        user_id: auth.userId,
+        category: s.category,
+        skill_name: s.skill_name,
+        description: s.description,
+        related_activity: s.related_activity,
+        reason: s.reason,
+        model_name: OLLAMA_MODEL,
+        is_stale: false,
+      }));
+
+      const { data: inserted, error: insErr } = await auth.supabase
+        .from('candidate_identified_skills')
+        .insert(rowsToInsert)
+        .select('*');
+
+      if (insErr) {
+        sendJson(res, 500, { error: 'Skills were generated but could not be saved.' }, cors);
+        return;
+      }
+
+      sendJson(res, 200, { skills: inserted || [], model: OLLAMA_MODEL, timing: aiRes.metrics }, cors);
+      console.log(`[local-ai] POST /identify-skills -> 200 (count=${rowsToInsert.length}, total=${aiRes.metrics.totalMs}ms)`);
       return;
     }
 

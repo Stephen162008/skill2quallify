@@ -44,7 +44,7 @@ export function AuthShell({
             className="flex items-center gap-2 text-[#111827] hover:text-[#1E40AF] transition-colors"
           >
             <ArrowLeft className="w-4 h-4 text-[#6B7487]" strokeWidth={1.5} />
-            <span className="text-[14px]">Back to SkillBridge</span>
+            <span className="text-[14px]">Back to Skill2Qualify</span>
           </Link>
           {showSwitchPortal && (
             <Link
@@ -62,10 +62,7 @@ export function AuthShell({
           <div className="bg-white rounded-[16px] border border-[#111827]/10 shadow-[0_2px_8px_rgba(0,0,0,0.04)] p-6 sm:p-8">
             <div className="flex items-center justify-between gap-3 mb-5">
               <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-[6px] bg-[#1E40AF] text-white flex items-center justify-center font-mono text-xs font-medium">
-                  SB
-                </span>
-                <span className="text-[16px] font-semibold text-[#111827]">SkillBridge</span>
+                <img src="/logo.png" alt="Skill2Qualify" className="h-8 w-auto object-contain" />
               </div>
               <span className="px-2.5 py-0.5 rounded-[6px] bg-[#ECEFF4] text-[#4B5565] font-mono text-[12px]">
                 {portalLabel}

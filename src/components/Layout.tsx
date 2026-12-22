@@ -92,10 +92,7 @@ export function AppLayout({ children, title, subtitle, actions }: LayoutProps) {
               to="/"
               className="flex items-center gap-2.5 text-[#111827] hover:text-[#1E40AF] transition-colors shrink-0"
             >
-              <span className="w-7 h-7 rounded-[6px] bg-[#1E40AF] text-white flex items-center justify-center font-mono text-xs font-medium">
-                SB
-              </span>
-              <span className="text-[16px] font-semibold tracking-tight">SkillBridge</span>
+              <img src="/logo.png" alt="Skill2Qualify" className="h-8 w-auto object-contain" />
             </Link>
 
             <nav className="hidden sm:flex items-center gap-1" aria-label="Primary">

@@ -26,12 +26,7 @@ export function LandingPage() {
             to="/"
             className="flex items-center gap-2.5 rounded-[8px] py-1 focus-visible:outline-2 focus-visible:outline-[#1E40AF] focus-visible:outline-offset-2"
           >
-            <span className="w-7 h-7 rounded-[6px] bg-[#1E40AF] text-white flex items-center justify-center font-mono text-xs font-medium">
-              SB
-            </span>
-            <span className="text-[17px] font-semibold tracking-tight text-[#111827]">
-              SkillBridge
-            </span>
+            <img src="/logo.png" alt="Skill2Qualify" className="h-9 w-auto object-contain" />
           </Link>
 
           <nav className="flex items-center gap-3 sm:gap-6" aria-label="Main navigation">
@@ -425,7 +420,15 @@ export function LandingPage() {
 
       <footer className="border-t border-[#111827]/10 bg-[#F5F7FA]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-[13px] text-[#5B6476]">
-          <span>SkillBridge prototype · PS-EDU-01 (SIH 26242) · CC-licensed photos attributed in docs</span>
+          <span>Skill2Qualify · Turning Experience into Recognised Competencies</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link to="/about" className="hover:text-[#111827]">About</Link>
+            <Link to="/how-it-works" className="hover:text-[#111827]">How it works</Link>
+            <Link to="/faqs" className="hover:text-[#111827]">FAQs</Link>
+            <Link to="/contact" className="hover:text-[#111827]">Contact &amp; help</Link>
+            <Link to="/privacy-policy" className="hover:text-[#111827]">Privacy</Link>
+            <Link to="/terms" className="hover:text-[#111827]">Terms</Link>
+          </div>
           <span>
             Not affiliated with NCVET, MSDE, or Skill India Digital. Recommendations require authorized human review.
           </span>

@@ -36,11 +36,42 @@ export interface Profile {
 
 export interface WorkHistoryEntry {
   id: string;
+  experience_type?: 'employment' | 'apprenticeship' | 'self_learning' | 'independent_practical_work' | 'other';
   role: string;
   employer_or_context: string;
   location: string;
   duration_months: number;
   tasks_performed: string;
+  tools_used?: string;
+  skills_applied?: string;
+}
+
+export interface CandidateIdentifiedSkill {
+  id: string;
+  user_id: string;
+  category: string;
+  skill_name: string;
+  description: string;
+  related_activity: string;
+  reason: string;
+  candidate_feedback: '' | 'accurate' | 'needs_correction';
+  model_name: string;
+  is_stale: boolean;
+  created_at: string;
+}
+
+export interface CandidateEvidenceFile {
+  id: string;
+  user_id: string;
+  experience_entry_id: string;
+  storage_path: string;
+  original_filename: string;
+  mime_type: string;
+  file_size: number;
+  evidence_type: string;
+  description: string;
+  verification_status: 'submitted' | 'verified';
+  uploaded_at: string;
 }
 
 export interface CandidateProfile {

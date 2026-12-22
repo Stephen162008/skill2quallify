@@ -2,6 +2,14 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { RoleProtectedRoute } from './components/RoleProtectedRoute';
 import { LandingPage } from './pages/LandingPage';
+import {
+  AboutPage,
+  HowItWorksPage,
+  FaqPage,
+  ContactHelpPage,
+  PrivacyPolicyPage,
+  TermsPage,
+} from './pages/PublicInfoPages';
 import { LoginPage } from './pages/LoginPage';
 import { CandidateLoginPage, CandidateSignupPage } from './pages/auth/CandidateAuthPages';
 import { AssessorLoginPage, AssessorSignupPage } from './pages/auth/AssessorAuthPages';
@@ -19,6 +27,12 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/how-it-works" element={<HowItWorksPage />} />
+          <Route path="/faqs" element={<FaqPage />} />
+          <Route path="/contact" element={<ContactHelpPage />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
 
           {/* Role selector & role-specific auth routes (NO public /signup/admin route) */}
           <Route path="/login" element={<LoginPage />} />
