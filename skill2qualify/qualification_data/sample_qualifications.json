@@ -1,0 +1,119 @@
+[
+  {
+    "slug": "sample-electrician-domestic-commercial",
+    "title": "Electrician – Domestic and Light Commercial (Sample Qualification)",
+    "qualification_code": null,
+    "occupation": "Electrician",
+    "nsqf_level": null,
+    "description": "Illustrative sample qualification representing residential and light commercial electrical installation, switchboard wiring, circuit protection, earthing checks, and systematic fault finding. Official qualification codes and NSQF levels are intentionally omitted until verified against NQR.",
+    "source_reference": "Illustrative sample structured for prototype mapping; official Indian qualification packs can be verified at https://www.nqr.gov.in/ and https://ncvet.gov.in/",
+    "verification_status": "unverified_sample",
+    "is_sample": true,
+    "competencies": [
+      {
+        "competency_title": "Electrical safety, power isolation and lockout practices",
+        "required_skills": ["electrical safety", "power isolation", "insulated tools", "voltage testing", "hazard identification"],
+        "relevant_activities": ["switching off main breaker", "testing dead circuit", "using insulated pliers and gloves"]
+      },
+      {
+        "competency_title": "Single-phase domestic wiring and switchboard installation",
+        "required_skills": ["domestic wiring", "conduit wiring", "switchboard wiring", "wire sizing", "terminal connection"],
+        "relevant_activities": ["laying pvc conduit", "pulling cables", "wiring lighting and power sockets"]
+      },
+      {
+        "competency_title": "Distribution board assembly with MCB and RCCB protection",
+        "required_skills": ["distribution board", "mcb installation", "rccb", "circuit breaker", "load balancing"],
+        "relevant_activities": ["mounting din rail breakers", "separating neutral and earth bars", "testing earth leakage trip"]
+      },
+      {
+        "competency_title": "Earthing continuity and multimeter fault diagnosis",
+        "required_skills": ["earthing", "multimeter", "fault finding", "troubleshooting", "continuity testing"],
+        "relevant_activities": ["measuring phase neutral voltage", "checking earth continuity", "locating open circuits or loose neutrals"]
+      }
+    ]
+  },
+  {
+    "slug": "sample-plumber-general",
+    "title": "Plumber – General Installation and Maintenance (Sample Qualification)",
+    "qualification_code": null,
+    "occupation": "Plumber",
+    "nsqf_level": null,
+    "description": "Illustrative sample qualification covering domestic water supply piping, sanitary fixture installation, leak detection, pipe threading/joining, and drainage maintenance. Official codes and NSQF levels are omitted until verified.",
+    "source_reference": "Illustrative sample structured for prototype mapping; official Indian qualification packs can be verified at https://www.nqr.gov.in/ and https://ncvet.gov.in/",
+    "verification_status": "unverified_sample",
+    "is_sample": true,
+    "competencies": [
+      {
+        "competency_title": "Pipe cutting, threading and CPVC/UPVC solvent joining",
+        "required_skills": ["pipe fitting", "cpvc", "upvc", "pipe cutting", "solvent welding", "threading"],
+        "relevant_activities": ["measuring and cutting pipes", "joining water supply lines", "pressure checking joints"]
+      },
+      {
+        "competency_title": "Sanitary fixtures, taps, valves and overhead tank connections",
+        "required_skills": ["sanitary installation", "tap repair", "valve installation", "water tank", "plumbing fixtures"],
+        "relevant_activities": ["installing washbasins and mixers", "fitting ball valves", "connecting overhead tanks"]
+      },
+      {
+        "competency_title": "Leakage troubleshooting and drainage line maintenance",
+        "required_skills": ["leak detection", "drainage", "pipe repair", "water pressure", "blockage clearing"],
+        "relevant_activities": ["identifying concealed leaks", "replacing worn washers and seals", "clearing drain traps"]
+      }
+    ]
+  },
+  {
+    "slug": "sample-automotive-service-technician",
+    "title": "Automotive Service Technician – Two & Four Wheeler (Sample Qualification)",
+    "qualification_code": null,
+    "occupation": "Automotive Mechanic / Service Technician",
+    "nsqf_level": null,
+    "description": "Illustrative sample qualification covering periodic vehicle servicing, brake and clutch inspection, engine oil and filter replacement, battery/electrical checks, and workshop safety. Official codes and NSQF levels are omitted until verified.",
+    "source_reference": "Illustrative sample structured for prototype mapping; official Indian qualification packs can be verified at https://www.nqr.gov.in/ and https://ncvet.gov.in/",
+    "verification_status": "unverified_sample",
+    "is_sample": true,
+    "competencies": [
+      {
+        "competency_title": "Periodic vehicle inspection, lubrication and filter servicing",
+        "required_skills": ["vehicle servicing", "oil change", "filter replacement", "engine maintenance", "workshop tools"],
+        "relevant_activities": ["changing engine oil", "replacing air and oil filters", "checking coolant and fluid levels"]
+      },
+      {
+        "competency_title": "Brake, clutch and suspension system servicing",
+        "required_skills": ["brake repair", "clutch adjustment", "suspension", "wheel alignment", "mechanical repair"],
+        "relevant_activities": ["replacing brake pads", "bleeding hydraulic brakes", "adjusting clutch play"]
+      },
+      {
+        "competency_title": "Vehicle electrical diagnostics and battery servicing",
+        "required_skills": ["battery testing", "automotive electrical", "diagnostic testing", "multimeter", "wiring inspection"],
+        "relevant_activities": ["checking alternator charging", "testing battery voltage", "diagnosing starter and lighting faults"]
+      }
+    ]
+  },
+  {
+    "slug": "sample-welder-metal-fabrication",
+    "title": "Welder – Basic Arc & Metal Fabrication (Sample Qualification)",
+    "qualification_code": null,
+    "occupation": "Welder / Fabricator",
+    "nsqf_level": null,
+    "description": "Illustrative sample qualification covering metal preparation, manual arc welding, weld quality inspection, grinding, and personal protective equipment practices. Official codes and NSQF levels are omitted until verified.",
+    "source_reference": "Illustrative sample structured for prototype mapping; official Indian qualification packs can be verified at https://www.nqr.gov.in/ and https://ncvet.gov.in/",
+    "verification_status": "unverified_sample",
+    "is_sample": true,
+    "competencies": [
+      {
+        "competency_title": "Welding safety, PPE and fire hazard prevention",
+        "required_skills": ["welding safety", "ppe", "fire safety", "workshop safety", "helmet and gloves"],
+        "relevant_activities": ["wearing welding shield and apron", "clearing flammable materials", "checking earthing clamp"]
+      },
+      {
+        "competency_title": "Metal measurement, cutting and edge preparation",
+        "required_skills": ["metal cutting", "grinding", "measurement", "metal fabrication", "angle grinder"],
+        "relevant_activities": ["measuring mild steel sections", "cutting metal frames", "beveling and cleaning weld joints"]
+      },
+      {
+        "competency_title": "Manual arc welding and joint inspection",
+        "required_skills": ["welding", "arc welding", "metal joining", "electrode selection", "weld inspection"],
+        "relevant_activities": ["setting welding current", "performing butt and fillet welds", "chipping slag and inspecting weld bead"]
+      }
+    ]
+  }
+]
