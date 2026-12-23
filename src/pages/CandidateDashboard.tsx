@@ -526,7 +526,7 @@ export function CandidateDashboard() {
 
   return (
     <AppLayout
-      title="Worker profile and experience"
+      title="Candidate profile and experience"
       subtitle="Record your practical work experience, upload supporting documents, and explore potential skills. Self-declared items remain clearly marked until an authorized assessor reviews evidence."
     >
       {loading ? (
@@ -557,7 +557,7 @@ export function CandidateDashboard() {
             {/* Personal details */}
             <section className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[16px] font-medium text-[#111827]">Worker details</h2>
+                <h2 className="text-[16px] font-medium text-[#111827]">Candidate details</h2>
                 <EvidenceStageBadge stage="self_declared" />
               </div>
 

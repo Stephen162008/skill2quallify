@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, WifiOff, Mail, Phone } from 'lucide-react';
-import { AuthShell, validateStrongPassword } from '../../components/AuthShell';
+import { AuthShell, PasswordInput, validateStrongPassword } from '../../components/AuthShell';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 
@@ -78,6 +78,9 @@ export function CandidateLoginPage() {
     }
     if (loaded.role !== 'candidate') {
       await signOut();
+      if (loaded.role === 'admin') {
+        throw new Error('Invalid login credentials.');
+      }
       throw new Error(
         `This account is registered as "${loaded.role}". Please sign in using the ${loaded.role} portal.`
       );
@@ -182,8 +185,8 @@ export function CandidateLoginPage() {
 
   return (
     <AuthShell
-      portalLabel="Worker portal"
-      title="Candidate / Worker sign in"
+      portalLabel="Candidate portal"
+      title="Candidate sign in"
       subtitle="Sign in with your email or phone number (SMS OTP) to manage your experience and assessment progress."
     >
       {!isOnline && (
@@ -269,9 +272,8 @@ export function CandidateLoginPage() {
                 Forgot password?
               </Link>
             </div>
-            <input
+            <PasswordInput
               id="cand-password"
-              type="password"
               required
               autoComplete="current-password"
               value={password}
@@ -296,7 +298,7 @@ export function CandidateLoginPage() {
             disabled={submitting || googleLoading || !isOnline}
             className="w-full h-10 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 text-white text-[14px] font-medium transition-colors"
           >
-            {submitting ? 'Signing in...' : 'Sign in as worker'}
+            {submitting ? 'Signing in...' : 'Sign in as candidate'}
           </button>
         </form>
       ) : !otpSent ? (
@@ -403,9 +405,9 @@ export function CandidateLoginPage() {
       </button>
 
       <div className="mt-5 text-center text-[13px] text-[#4B5565]">
-        New worker?{' '}
+        New candidate?{' '}
         <Link to="/signup/candidate" className="text-[#1E40AF] font-medium hover:underline">
-          Create a worker account
+          Create a candidate account
         </Link>
       </div>
     </AuthShell>
@@ -499,7 +501,7 @@ export function CandidateSignupPage() {
       if (signUpErr) throw signUpErr;
 
       if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        setInfoMessage('An account with this email already exists. Sign in using the worker login page.');
+        setInfoMessage('An account with this email already exists. Sign in using the candidate login page.');
         return;
       }
 
@@ -508,7 +510,7 @@ export function CandidateSignupPage() {
         navigate('/candidate', { replace: true });
       } else {
         setInfoMessage(
-          'Worker account created. Please verify your email address from the link sent to your inbox, then sign in.'
+          'Candidate account created. Please verify your email address from the link sent to your inbox, then sign in.'
         );
       }
     } catch (err) {
@@ -546,8 +548,8 @@ export function CandidateSignupPage() {
 
   return (
     <AuthShell
-      portalLabel="Worker portal"
-      title="Create a worker account"
+      portalLabel="Candidate portal"
+      title="Create a candidate account"
       subtitle="Register with your email or phone number (SMS OTP) to record your experience and start assessment."
     >
       {error && (
@@ -725,9 +727,8 @@ export function CandidateSignupPage() {
               <label htmlFor="cs-password" className="block text-[13px] font-medium text-[#111827] mb-1">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="cs-password"
-                type="password"
                 required
                 autoComplete="new-password"
                 value={password}
@@ -742,7 +743,7 @@ export function CandidateSignupPage() {
               disabled={submitting || !isOnline}
               className="w-full h-10 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 text-white text-[14px] font-medium transition-colors"
             >
-              {submitting ? 'Creating account...' : signupMode === 'phone' ? 'Register & send SMS OTP' : 'Create worker account'}
+              {submitting ? 'Creating account...' : signupMode === 'phone' ? 'Register & send SMS OTP' : 'Create candidate account'}
             </button>
           </form>
         </>
@@ -751,7 +752,7 @@ export function CandidateSignupPage() {
       <div className="mt-5 text-center text-[13px] text-[#4B5565]">
         Already registered?{' '}
         <Link to="/login/candidate" className="text-[#1E40AF] font-medium hover:underline">
-          Worker sign in
+          Candidate sign in
         </Link>
       </div>
     </AuthShell>

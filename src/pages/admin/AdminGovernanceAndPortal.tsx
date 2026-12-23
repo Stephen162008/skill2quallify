@@ -1,74 +1,144 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
-  UserCheck,
   ShieldCheck,
-  Building2,
-  ClipboardList,
-  BookOpen,
-  ListChecks,
-  Layers,
-  Scale,
   ClipboardCheck,
-  Send,
-  FileCheck2,
-  Award,
-  BarChart3,
+  BookOpen,
   ScrollText,
-  Bell,
-  RefreshCw,
-  Settings,
-  Download,
   CheckCircle2,
   AlertCircle,
+  ArrowRight,
+  RefreshCw,
 } from 'lucide-react';
 import { PortalShell, type PortalNavItem } from '../../components/PortalShell';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
-import { downloadPdfReport, fetchBackendHealth, type BackendHealth } from '../../services/api';
+import { fetchBackendHealth, type BackendHealth } from '../../services/api';
 import type {
   Assessment,
-  AssessmentAgency,
   AssessorAssignment,
   AuditLogRecord,
   AwardingBody,
-  CandidateEvidenceFile,
-  CertificateRecord,
+  CandidateProfile,
   ExperienceRecord,
   ExtendedFrameworkCompetency,
   ExtendedProfile,
   ExtendedQualificationFramework,
-  NotificationRecord,
-  ReferralRecord,
-  SyncRecordRow,
+  FrameworkVersionRecord,
 } from '../../types/platform';
-import { AdminInstitutionsSection, AdminUsersSection } from './AdminUsersAndInstitutions';
-import { AdminQualificationsSection } from './AdminQualificationsAndFrameworks';
-import { AdminOperationsAndCertificates } from './AdminOperationsAndCertificates';
+import { AdminCandidatesTab, type CandidateFilterKey } from './AdminCandidatesTab';
+import { AdminAssessorsTab, type AssessorFilterKey } from './AdminAssessorsTab';
+import {
+  AdminAssessmentsTab,
+  AdminQualificationsTab,
+  type AssessmentFilterKey,
+} from './AdminAssessmentsAndQualsTab';
+import {
+  AdminAuditAndSettingsTab,
+  type AssessmentAuditRow,
+} from './AdminAuditAndSettingsTab';
+
+type AdminSectionId =
+  | 'dashboard'
+  | 'candidates'
+  | 'assessors'
+  | 'assessments'
+  | 'qualifications'
+  | 'audit';
+
+const SECTION_META: Record<AdminSectionId, { label: string; subtitle: string }> = {
+  dashboard: {
+    label: 'Dashboard',
+    subtitle: 'Monitor candidate submissions, assessor approvals, assignments, and assessment progress.',
+  },
+  candidates: {
+    label: 'Candidates',
+    subtitle: 'Review candidate submissions and assign or reassign an approved assessor.',
+  },
+  assessors: {
+    label: 'Assessors',
+    subtitle: 'Review assessor credentials, approve or disable access, and view current workloads.',
+  },
+  assessments: {
+    label: 'Assessments',
+    subtitle: 'Monitor ongoing and completed assessments. Assessor scores and sign-offs are read-only here.',
+  },
+  qualifications: {
+    label: 'Qualifications & Criteria',
+    subtitle: 'Manage qualification frameworks, competency criteria, rubrics, and version snapshots.',
+  },
+  audit: {
+    label: 'Audit & Settings',
+    subtitle: 'Inspect application audit records, check live service status, and adjust technical matching settings.',
+  },
+};
+
+function resolveSectionFromPath(pathname: string): {
+  section: AdminSectionId;
+  needsRedirect: boolean;
+} {
+  const trimmed = pathname.replace(/^\/admin\/?/, '').replace(/\/+$/, '').toLowerCase();
+  if (!trimmed || trimmed === 'dashboard') {
+    return { section: 'dashboard', needsRedirect: trimmed === 'dashboard' };
+  }
+  if (trimmed === 'candidates') return { section: 'candidates', needsRedirect: false };
+  if (trimmed === 'assessors') return { section: 'assessors', needsRedirect: false };
+  if (trimmed === 'assessments') return { section: 'assessments', needsRedirect: false };
+  if (trimmed === 'qualifications') return { section: 'qualifications', needsRedirect: false };
+  if (trimmed === 'audit') return { section: 'audit', needsRedirect: false };
+
+  // Legacy admin subpaths redirect cleanly to the closest current section
+  if (trimmed === 'users') return { section: 'candidates', needsRedirect: true };
+  if (['repository', 'requirements', 'frameworks', 'rubrics'].includes(trimmed)) {
+    return { section: 'qualifications', needsRedirect: true };
+  }
+  if (['settings', 'reports', 'sync'].includes(trimmed)) {
+    return { section: 'audit', needsRedirect: true };
+  }
+  return { section: 'dashboard', needsRedirect: true };
+}
 
 export function AdminPortal() {
   const { user, profile } = useAuth();
   const adminId = user?.id || profile?.id || '';
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  const [section, setSection] = useState('dashboard');
+  const resolved = resolveSectionFromPath(location.pathname);
+  const section = resolved.section;
+
+  useEffect(() => {
+    if (resolved.needsRedirect) {
+      navigate(resolved.section === 'dashboard' ? '/admin' : `/admin/${resolved.section}`, {
+        replace: true,
+      });
+    }
+  }, [resolved.needsRedirect, resolved.section, navigate]);
+
+  // Filter handoff when clicking Dashboard KPI cards or "Needs attention" items
+  const [candidateFilter, setCandidateFilter] = useState<CandidateFilterKey>('all');
+  const [assessorFilter, setAssessorFilter] = useState<AssessorFilterKey>('all');
+  const [assessmentFilter, setAssessmentFilter] = useState<AssessmentFilterKey>('all');
+  const [filterNonce, setFilterNonce] = useState(0);
+
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [profiles, setProfiles] = useState<ExtendedProfile[]>([]);
+  const [candidateProfiles, setCandidateProfiles] = useState<CandidateProfile[]>([]);
   const [assignments, setAssignments] = useState<AssessorAssignment[]>([]);
-  const [awardingBodies, setAwardingBodies] = useState<AwardingBody[]>([]);
-  const [agencies, setAgencies] = useState<AssessmentAgency[]>([]);
+  const [experiences, setExperiences] = useState<ExperienceRecord[]>([]);
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [frameworks, setFrameworks] = useState<ExtendedQualificationFramework[]>([]);
   const [competencies, setCompetencies] = useState<ExtendedFrameworkCompetency[]>([]);
-  const [experiences, setExperiences] = useState<ExperienceRecord[]>([]);
-  const [evidenceFiles, setEvidenceFiles] = useState<CandidateEvidenceFile[]>([]);
-  const [assessments, setAssessments] = useState<Assessment[]>([]);
-  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
-  const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
+  const [frameworkVersions, setFrameworkVersions] = useState<FrameworkVersionRecord[]>([]);
+  const [awardingBodies, setAwardingBodies] = useState<AwardingBody[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
-  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
-  const [syncRecords, setSyncRecords] = useState<SyncRecordRow[]>([]);
+  const [assessmentAuditLogs, setAssessmentAuditLogs] = useState<AssessmentAuditRow[]>([]);
   const [health, setHealth] = useState<BackendHealth | null>(null);
 
   // Configurable MiniLM matching thresholds
@@ -76,72 +146,82 @@ export function AdminPortal() {
   const [partialMin, setPartialMin] = useState(0.38);
   const [kwBoostMax, setKwBoostMax] = useState(0.12);
 
-  // Notification broadcast form
-  const [notifUser, setNotifUser] = useState('');
-  const [notifTitle, setNotifTitle] = useState('');
-  const [notifMsg, setNotifMsg] = useState('');
+  const goToSection = useCallback(
+    (
+      next: AdminSectionId,
+      opts?: {
+        candidateFilter?: CandidateFilterKey;
+        assessorFilter?: AssessorFilterKey;
+        assessmentFilter?: AssessmentFilterKey;
+      }
+    ) => {
+      if (opts?.candidateFilter) setCandidateFilter(opts.candidateFilter);
+      if (opts?.assessorFilter) setAssessorFilter(opts.assessorFilter);
+      if (opts?.assessmentFilter) setAssessmentFilter(opts.assessmentFilter);
+      if (opts) setFilterNonce((n) => n + 1);
+      setBanner(null);
+      navigate(next === 'dashboard' ? '/admin' : `/admin/${next}`);
+    },
+    [navigate]
+  );
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
+    setLoadError(null);
     try {
-      const [
-        { data: profs },
-        { data: assigns },
-        { data: abs },
-        { data: aas },
-        { data: fws },
-        { data: comps },
-        { data: exps },
-        { data: docs },
-        { data: assess },
-        { data: refs },
-        { data: certs },
-        { data: audits },
-        { data: notifs },
-        { data: syncs },
-        { data: threshRow },
-        h,
-      ] = await Promise.all([
+      // Phase 1: Core workflow tables needed immediately for Dashboard, Candidates, Assessors, Assessments
+      const [profsRes, cpRes, assignsRes, expsRes, assessRes, fwsRes] = await Promise.all([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+        supabase.from('candidate_profiles').select('*'),
         supabase.from('assessor_assignments').select('*').order('created_at', { ascending: false }),
-        supabase.from('awarding_bodies').select('*').order('name'),
-        supabase.from('assessment_agencies').select('*').order('name'),
-        supabase.from('qualification_frameworks').select('*').order('title'),
-        supabase.from('framework_competencies').select('*').order('sort_order'),
         supabase.from('experiences').select('*').order('created_at', { ascending: false }),
-        supabase.from('candidate_evidence_files').select('*').order('uploaded_at', { ascending: false }),
         supabase.from('assessments').select('*').order('updated_at', { ascending: false }),
-        supabase.from('referrals').select('*').order('referral_date', { ascending: false }),
-        supabase.from('certificates').select('*').order('created_at', { ascending: false }),
-        supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(50),
-        supabase.from('sync_records').select('*').order('updated_at', { ascending: false }).limit(50),
-        supabase.from('system_settings').select('*').eq('key', 'matching_thresholds').maybeSingle(),
-        fetchBackendHealth(),
+        supabase.from('qualification_frameworks').select('*').order('title'),
       ]);
 
-      setProfiles((profs || []) as ExtendedProfile[]);
-      setAssignments((assigns || []) as AssessorAssignment[]);
-      setAwardingBodies((abs || []) as AwardingBody[]);
-      setAgencies((aas || []) as AssessmentAgency[]);
-      setFrameworks((fws || []) as ExtendedQualificationFramework[]);
-      setCompetencies((comps || []) as ExtendedFrameworkCompetency[]);
-      setExperiences((exps || []) as ExperienceRecord[]);
-      setEvidenceFiles((docs || []) as CandidateEvidenceFile[]);
-      setAssessments((assess || []) as Assessment[]);
-      setReferrals((refs || []) as ReferralRecord[]);
-      setCertificates((certs || []) as CertificateRecord[]);
-      setAuditLogs((audits || []) as AuditLogRecord[]);
-      setNotifications((notifs || []) as NotificationRecord[]);
-      setSyncRecords((syncs || []) as SyncRecordRow[]);
-      setHealth(h);
-
-      if (threshRow?.value) {
-        setPotentialMin(Number(threshRow.value.potential_match_min ?? 0.58));
-        setPartialMin(Number(threshRow.value.partial_match_min ?? 0.38));
-        setKwBoostMax(Number(threshRow.value.keyword_boost_max ?? 0.12));
+      const firstErr =
+        profsRes.error ||
+        assignsRes.error ||
+        assessRes.error ||
+        fwsRes.error;
+      if (firstErr) {
+        setLoadError(firstErr.message);
       }
-    } finally {
+
+      setProfiles((profsRes.data || []) as ExtendedProfile[]);
+      setCandidateProfiles((cpRes.data || []) as CandidateProfile[]);
+      setAssignments((assignsRes.data || []) as AssessorAssignment[]);
+      setExperiences((expsRes.data || []) as ExperienceRecord[]);
+      setAssessments((assessRes.data || []) as Assessment[]);
+      setFrameworks((fwsRes.data || []) as ExtendedQualificationFramework[]);
+      hasLoadedRef.current = true;
+      setLoading(false);
+
+      // Phase 2: Secondary tables (criteria, versions, audit logs, thresholds) load in background
+      void Promise.all([
+        supabase.from('framework_competencies').select('*').order('sort_order'),
+        supabase.from('framework_versions').select('*').order('created_at', { ascending: false }),
+        supabase.from('awarding_bodies').select('*').order('name'),
+        supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(120),
+        supabase.from('assessment_audit_logs').select('*').order('created_at', { ascending: false }).limit(80),
+        supabase.from('system_settings').select('*').eq('key', 'matching_thresholds').maybeSingle(),
+      ]).then(([compsRes, versRes, absRes, auditsRes, asmtAuditsRes, threshRes]) => {
+        setCompetencies((compsRes.data || []) as ExtendedFrameworkCompetency[]);
+        setFrameworkVersions((versRes.data || []) as FrameworkVersionRecord[]);
+        setAwardingBodies((absRes.data || []) as AwardingBody[]);
+        setAuditLogs((auditsRes.data || []) as AuditLogRecord[]);
+        setAssessmentAuditLogs((asmtAuditsRes.data || []) as AssessmentAuditRow[]);
+        if (threshRes.data?.value) {
+          setPotentialMin(Number(threshRes.data.value.potential_match_min ?? 0.58));
+          setPartialMin(Number(threshRes.data.value.partial_match_min ?? 0.38));
+          setKwBoostMax(Number(threshRes.data.value.keyword_boost_max ?? 0.12));
+        }
+      });
+
+      // Phase 3: Local FastAPI/Ollama health check runs non-blocking with 4s timeout
+      void fetchBackendHealth().then(setHealth);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load admin data from Supabase.');
       setLoading(false);
     }
   }, []);
@@ -150,32 +230,17 @@ export function AdminPortal() {
     void loadAll();
   }, [loadAll]);
 
-  const navItems: PortalNavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
-    { id: 'users', label: 'User Management', icon: Users, group: 'Accounts' },
-    { id: 'candidates', label: 'Candidate Management', icon: UserCheck, group: 'Accounts' },
-    { id: 'assessors', label: 'Assessor Management', icon: ShieldCheck, group: 'Accounts' },
-    { id: 'ab', label: 'Awarding Body Management', icon: Building2, group: 'Institutions' },
-    { id: 'aa', label: 'Assessment Agency Management', icon: ClipboardList, group: 'Institutions' },
-    { id: 'repository', label: 'Qualification Repository', icon: BookOpen, group: 'Qualifications' },
-    { id: 'requirements', label: 'Qualification Requirements', icon: ListChecks, group: 'Qualifications' },
-    { id: 'frameworks', label: 'Assessment Framework Management', icon: Layers, group: 'Qualifications' },
-    { id: 'rubrics', label: 'Rubric Management', icon: Scale, group: 'Qualifications' },
-    { id: 'assessments', label: 'Assessment Management', icon: ClipboardCheck, group: 'Operations' },
-    { id: 'referrals', label: 'Referral Management', icon: Send, group: 'Operations' },
-    { id: 'outcomes', label: 'Assessment Outcome Management', icon: FileCheck2, group: 'Operations' },
-    { id: 'certificates', label: 'Certificate Management', icon: Award, group: 'Operations' },
-    { id: 'reports', label: 'Reports and Analytics', icon: BarChart3, group: 'Governance' },
-    { id: 'audit', label: 'Audit Logs', icon: ScrollText, group: 'Governance' },
-    { id: 'notifications', label: 'Notifications Management', icon: Bell, group: 'Governance' },
-    { id: 'sync', label: 'Offline Synchronisation', icon: RefreshCw, group: 'Governance' },
-    { id: 'settings', label: 'System Settings', icon: Settings, group: 'Governance' },
-  ];
-
-  const activeNav = navItems.find((n) => n.id === section) || navItems[0];
+  const handleRecheckHealth = useCallback(async () => {
+    const h = await fetchBackendHealth();
+    setHealth(h);
+  }, []);
 
   const handleSaveThresholds = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (partialMin >= potentialMin) {
+      setBanner({ type: 'error', text: 'Partial match threshold must be lower than Potential match threshold.' });
+      return;
+    }
     const { error } = await supabase.from('system_settings').upsert({
       key: 'matching_thresholds',
       value: {
@@ -188,266 +253,348 @@ export function AdminPortal() {
       updated_by: adminId,
       updated_at: new Date().toISOString(),
     });
-    if (error) setBanner({ type: 'error', text: error.message });
-    else {
+    if (error) {
+      setBanner({ type: 'error', text: error.message });
+    } else {
       await supabase.from('audit_logs').insert({
         actor_id: adminId,
         actor_role: 'admin',
         action: 'matching_thresholds_updated',
         entity_type: 'system_settings',
-        summary: `Updated MiniLM matching thresholds (potential >= ${potentialMin}, partial >= ${partialMin})`,
+        summary: `Updated MiniLM thresholds (potential >= ${potentialMin}, partial >= ${partialMin})`,
       });
-      setBanner({ type: 'success', text: 'Matching engine thresholds saved.' });
+      setBanner({ type: 'success', text: 'Matching thresholds saved and logged.' });
       await loadAll();
     }
   };
 
-  const handleSendNotif = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!notifUser || !notifTitle.trim() || !notifMsg.trim()) return;
-    const { error } = await supabase.from('notifications').insert({
-      user_id: notifUser,
-      category: 'system',
-      title: notifTitle.trim(),
-      message: notifMsg.trim(),
-      created_by: adminId,
-    });
-    if (error) setBanner({ type: 'error', text: error.message });
-    else {
-      setNotifTitle('');
-      setNotifMsg('');
-      setBanner({ type: 'success', text: 'Notification sent.' });
-      await loadAll();
+  // Core RPL workflow counts
+  const metrics = useMemo(() => {
+    const candidates = profiles.filter((p) => p.role === 'candidate');
+    const assignedCandidateIds = new Set(assignments.map((a) => a.candidate_id));
+    const awaitingAssignment = candidates.filter((c) => !assignedCandidateIds.has(c.id));
+
+    const pendingAssessors = profiles.filter(
+      (p) => p.role === 'assessor' && !p.assessor_approved && p.account_status !== 'disabled'
+    );
+
+    const inProgressAssessments = assessments.filter(
+      (a) =>
+        !a.signed_off &&
+        (a.status === 'in_progress' || a.status === 'awaiting_review' || a.status === 'more_evidence_needed')
+    );
+
+    const completedAssessments = assessments.filter((a) => a.status === 'completed' || a.signed_off);
+
+    const submittedByUser = new Set(
+      experiences.filter((e) => e.status === 'submitted').map((e) => e.user_id)
+    );
+    const submittedUnassigned = awaitingAssignment.filter((c) => submittedByUser.has(c.id));
+
+    return {
+      awaitingAssignment,
+      pendingAssessors,
+      inProgressAssessments,
+      completedAssessments,
+      submittedUnassigned,
+    };
+  }, [profiles, assignments, assessments, experiences]);
+
+  const profileMap = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
+
+  const navItems: PortalNavItem[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    {
+      id: 'candidates',
+      label: 'Candidates',
+      icon: Users,
+      badge: metrics.awaitingAssignment.length || undefined,
+    },
+    {
+      id: 'assessors',
+      label: 'Assessors',
+      icon: ShieldCheck,
+      badge: metrics.pendingAssessors.length || undefined,
+    },
+    { id: 'assessments', label: 'Assessments', icon: ClipboardCheck },
+    { id: 'qualifications', label: 'Qualifications & Criteria', icon: BookOpen },
+    { id: 'audit', label: 'Audit & Settings', icon: ScrollText },
+  ];
+
+  // Actionable "Needs attention" items
+  const attentionItems = useMemo(() => {
+    const items: {
+      id: string;
+      badge: string;
+      badgeCls: string;
+      title: string;
+      detail: string;
+      actionLabel: string;
+      onClick: () => void;
+    }[] = [];
+
+    for (const asr of metrics.pendingAssessors.slice(0, 3)) {
+      items.push({
+        id: `asr-${asr.id}`,
+        badge: 'Assessor approval',
+        badgeCls: 'bg-[#FEF3C7] text-[#92400E]',
+        title: asr.full_name || asr.email || 'Pending assessor',
+        detail: `${asr.assessor_reg_id ? `Reg: ${asr.assessor_reg_id}` : 'No reg ID'} · ${asr.assessor_sector || 'Sector unspecified'}`,
+        actionLabel: 'Review',
+        onClick: () => goToSection('assessors', { assessorFilter: 'pending' }),
+      });
     }
-  };
+
+    for (const cand of metrics.submittedUnassigned.slice(0, 3)) {
+      items.push({
+        id: `cand-${cand.id}`,
+        badge: 'Needs assessor',
+        badgeCls: 'bg-[#EFF6FF] text-[#1D4ED8]',
+        title: cand.full_name || cand.email || 'Candidate',
+        detail: 'Experience submitted — awaiting assessor assignment',
+        actionLabel: 'Assign',
+        onClick: () => goToSection('candidates', { candidateFilter: 'unassigned' }),
+      });
+    }
+
+    for (const a of metrics.inProgressAssessments.slice(0, 2)) {
+      const cand = profileMap.get(a.candidate_id);
+      items.push({
+        id: `asmt-${a.id}`,
+        badge: a.status === 'more_evidence_needed' ? 'More evidence' : 'In progress',
+        badgeCls: 'bg-[#F1F5F9] text-[#334155]',
+        title: cand?.full_name || cand?.email || 'Assessment',
+        detail: `Status: ${a.status.replace(/_/g, ' ')} · awaiting assessor completion`,
+        actionLabel: 'Monitor',
+        onClick: () => goToSection('assessments', { assessmentFilter: 'in_progress' }),
+      });
+    }
+
+    return items;
+  }, [metrics, profileMap, goToSection]);
+
+  const activeMeta = SECTION_META[section];
 
   return (
     <PortalShell
-      portalTitle="Platform Administrator Console"
+      portalTitle="Skill2Qualify Admin"
       roleLabel="Admin"
       navItems={navItems}
       activeId={section}
-      onSelect={(id) => {
-        setSection(id);
-        setBanner(null);
-      }}
-      pageTitle={activeNav.label}
-      pageSubtitle="Coordinate RPL users, institutional references, qualification frameworks, referrals, certificates, and audit trails."
+      onSelect={(id) => goToSection(id as AdminSectionId)}
+      pageTitle={activeMeta.label}
+      pageSubtitle={activeMeta.subtitle}
     >
       {banner && (
-        <div className={`mb-5 p-3.5 rounded-[10px] border text-[13px] flex items-center gap-2 ${banner.type === 'success' ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]' : 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'}`}>
-          {banner.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} /> : <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />}
+        <div
+          className={`mb-5 p-3.5 rounded-[10px] border text-[13px] flex items-center gap-2 ${
+            banner.type === 'success'
+              ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+              : 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
+          }`}
+        >
+          {banner.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+          )}
           <span>{banner.text}</span>
         </div>
       )}
 
       {loading ? (
         <div className="bg-white rounded-[12px] border border-[#111827]/10 p-6 text-[14px] text-[#475569]">
-          Loading platform metrics from Supabase...
+          Loading administrator workspace...
+        </div>
+      ) : loadError ? (
+        <div className="bg-[#FEF2F2] rounded-[12px] border border-[#FECACA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-[13px] text-[#991B1B]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+            <div>
+              <div className="font-medium">Unable to load data from Supabase</div>
+              <div className="text-[12px] mt-0.5">{loadError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="h-9 px-3.5 rounded-[8px] bg-white border border-[#FECACA] text-[#991B1B] text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <span>Retry</span>
+          </button>
         </div>
       ) : section === 'dashboard' ? (
         <div className="space-y-6">
-          {/* 11 Real Supabase Statistics */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {[
-              ['Total Candidates', profiles.filter((p) => p.role === 'candidate').length],
-              ['Registered Assessors', profiles.filter((p) => p.role === 'assessor').length],
-              ['Active Qualifications', frameworks.filter((f) => f.is_active).length],
-              ['Awarding Body Records', awardingBodies.length],
-              ['Assessment Agency Records', agencies.length],
-              ['Experience Submissions', experiences.length],
-              ['Pending Evidence Reviews', evidenceFiles.filter((d) => d.verification_status !== 'verified').length],
-              ['Active Assessments', assessments.filter((a) => !a.signed_off).length],
-              ['Submitted Outcomes', assessments.filter((a) => a.signed_off).length],
-              ['Pending Referrals', referrals.filter((r) => !['certified_by_ab', 'not_certified', 'closed'].includes(r.status)).length],
-              ['Certificates Recorded', certificates.length],
-            ].map(([label, val]) => (
-              <div key={label as string} className="bg-white rounded-[12px] border border-[#111827]/10 p-4">
-                <div className="text-[12px] text-[#64748B]">{label}</div>
-                <div className="text-[26px] font-medium text-[#111827] tabular-nums mt-1">{val}</div>
+          {/* 4 Clickable Workflow Counts */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => goToSection('candidates', { candidateFilter: 'unassigned' })}
+              className="text-left bg-white hover:border-[#1D5FA7] rounded-[12px] border border-[#111827]/10 p-5 transition-colors group"
+            >
+              <div className="text-[12px] font-medium text-[#64748B]">Candidates awaiting assignment</div>
+              <div className="text-[28px] font-semibold text-[#111827] mt-1">
+                {metrics.awaitingAssignment.length}
               </div>
-            ))}
+              <div className="mt-2 text-[12px] text-[#1D5FA7] inline-flex items-center gap-1 group-hover:underline">
+                <span>View unassigned</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => goToSection('assessors', { assessorFilter: 'pending' })}
+              className="text-left bg-white hover:border-[#1D5FA7] rounded-[12px] border border-[#111827]/10 p-5 transition-colors group"
+            >
+              <div className="text-[12px] font-medium text-[#64748B]">Pending assessor approvals</div>
+              <div className="text-[28px] font-semibold text-[#111827] mt-1">
+                {metrics.pendingAssessors.length}
+              </div>
+              <div className="mt-2 text-[12px] text-[#1D5FA7] inline-flex items-center gap-1 group-hover:underline">
+                <span>Review pending</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => goToSection('assessments', { assessmentFilter: 'in_progress' })}
+              className="text-left bg-white hover:border-[#1D5FA7] rounded-[12px] border border-[#111827]/10 p-5 transition-colors group"
+            >
+              <div className="text-[12px] font-medium text-[#64748B]">Assessments in progress</div>
+              <div className="text-[28px] font-semibold text-[#111827] mt-1">
+                {metrics.inProgressAssessments.length}
+              </div>
+              <div className="mt-2 text-[12px] text-[#1D5FA7] inline-flex items-center gap-1 group-hover:underline">
+                <span>Monitor active</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => goToSection('assessments', { assessmentFilter: 'completed' })}
+              className="text-left bg-white hover:border-[#1D5FA7] rounded-[12px] border border-[#111827]/10 p-5 transition-colors group"
+            >
+              <div className="text-[12px] font-medium text-[#64748B]">Completed assessments</div>
+              <div className="text-[28px] font-semibold text-[#111827] mt-1">
+                {metrics.completedAssessments.length}
+              </div>
+              <div className="mt-2 text-[12px] text-[#1D5FA7] inline-flex items-center gap-1 group-hover:underline">
+                <span>View outcomes</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </div>
+            </button>
           </div>
 
-          {/* Live AI & Backend Health Status */}
-          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-5 space-y-2 text-[13px]">
-            <div className="text-[15px] font-medium text-[#111827]">Live AI Pipeline &amp; Backend Status</div>
-            {health ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div className="p-3 rounded-[8px] bg-[#F4F6F9]">
-                  <div className="text-[11px] text-[#64748B]">Ollama Local LLM</div>
-                  <div className="font-mono font-medium text-[#0B2545]">{health.configuredModel}</div>
-                  <div className={`text-[12px] ${health.modelAvailable ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
-                    {health.modelAvailable ? 'Reachable & ready' : 'Unavailable locally'}
-                  </div>
-                </div>
-                <div className="p-3 rounded-[8px] bg-[#F4F6F9]">
-                  <div className="text-[11px] text-[#64748B]">Hugging Face Semantic Embeddings</div>
-                  <div className="font-mono font-medium text-[#0B2545] text-[12px]">{health.minilm.model_name}</div>
-                  <div className="text-[12px] text-[#15803D]">ONNX Runtime ({health.minilm.dimensions}-d)</div>
-                </div>
-                <div className="p-3 rounded-[8px] bg-[#F4F6F9]">
-                  <div className="text-[11px] text-[#64748B]">Database Platform</div>
-                  <div className="font-medium text-[#0B2545]">Supabase PostgreSQL + RLS</div>
-                  <div className="text-[12px] text-[#15803D]">Connected (Single Source of Truth)</div>
-                </div>
+          {/* Needs Attention */}
+          <div className="bg-white rounded-[12px] border border-[#111827]/10 overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#111827]/10 flex items-center justify-between">
+              <div>
+                <h2 className="text-[15px] font-medium text-[#111827]">Needs attention</h2>
+                <p className="text-[12px] text-[#64748B]">
+                  Next actions across approvals, candidate assignments, and active assessments.
+                </p>
+              </div>
+            </div>
+
+            {attentionItems.length === 0 ? (
+              <div className="p-8 text-center text-[13px] text-[#64748B]">
+                All caught up — no pending assessor approvals or unassigned experience submissions right now.
               </div>
             ) : (
-              <div className="text-[12px] text-[#92400E]">FastAPI backend not reachable on port 8000. Run <code className="font-mono">npm run backend</code>.</div>
+              <div className="divide-y divide-[#111827]/10">
+                {attentionItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${item.badgeCls}`}>
+                          {item.badge}
+                        </span>
+                        <span className="text-[14px] font-medium text-[#111827]">{item.title}</span>
+                      </div>
+                      <div className="text-[12px] text-[#64748B]">{item.detail}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={item.onClick}
+                      className="h-8 px-3 rounded-[8px] border border-[#111827]/15 bg-white hover:bg-[#F4F6F9] text-[12px] font-medium text-[#111827] shrink-0 self-start sm:self-center"
+                    >
+                      {item.actionLabel}
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>
-      ) : section === 'users' || section === 'candidates' || section === 'assessors' ? (
-        <AdminUsersSection
+      ) : section === 'candidates' ? (
+        <AdminCandidatesTab
+          key={`cand-${filterNonce}`}
           adminId={adminId}
-          mode={section}
+          initialFilter={candidateFilter}
+          profiles={profiles}
+          candidateProfiles={candidateProfiles}
+          experiences={experiences}
+          assignments={assignments}
+          assessments={assessments}
+          onReload={loadAll}
+          onBanner={setBanner}
+        />
+      ) : section === 'assessors' ? (
+        <AdminAssessorsTab
+          key={`asr-${filterNonce}`}
+          adminId={adminId}
+          initialFilter={assessorFilter}
           profiles={profiles}
           assignments={assignments}
           onReload={loadAll}
           onBanner={setBanner}
         />
-      ) : section === 'ab' || section === 'aa' ? (
-        <AdminInstitutionsSection
-          adminId={adminId}
-          mode={section}
-          awardingBodies={awardingBodies}
-          agencies={agencies}
-          onReload={loadAll}
-          onBanner={setBanner}
-        />
-      ) : section === 'repository' || section === 'requirements' || section === 'frameworks' || section === 'rubrics' ? (
-        <AdminQualificationsSection
-          adminId={adminId}
-          mode={section}
-          frameworks={frameworks}
-          competencies={competencies}
-          awardingBodies={awardingBodies}
-          onReload={loadAll}
-          onBanner={setBanner}
-        />
-      ) : section === 'assessments' || section === 'referrals' || section === 'outcomes' || section === 'certificates' ? (
-        <AdminOperationsAndCertificates
-          adminId={adminId}
-          mode={section}
+      ) : section === 'assessments' ? (
+        <AdminAssessmentsTab
+          key={`asmt-${filterNonce}`}
+          initialFilter={assessmentFilter}
+          assessments={assessments}
           profiles={profiles}
           frameworks={frameworks}
-          awardingBodies={awardingBodies}
-          agencies={agencies}
+          onBanner={setBanner}
+        />
+      ) : section === 'qualifications' ? (
+        <AdminQualificationsTab
+          adminId={adminId}
+          frameworks={frameworks}
+          competencies={competencies}
+          versions={frameworkVersions}
           assessments={assessments}
-          referrals={referrals}
-          certificates={certificates}
+          awardingBodies={awardingBodies}
           onReload={loadAll}
           onBanner={setBanner}
         />
-      ) : section === 'reports' ? (
-        <div className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4">
-          <h2 className="text-[16px] font-medium text-[#111827]">Platform Reports &amp; Analytics (PDF)</h2>
-          <p className="text-[13px] text-[#475569]">Download real-time institutional PDF reports compiled directly from Supabase records.</p>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => downloadPdfReport('admin-analytics')} className="h-10 px-4 rounded-[8px] bg-[#0B2545] text-white text-[13px] font-medium inline-flex items-center gap-1.5">
-              <Download className="w-4 h-4" strokeWidth={1.5} />
-              <span>Download Administrator Analytics PDF</span>
-            </button>
-            <button type="button" onClick={() => downloadPdfReport('assessment-summary')} className="h-10 px-4 rounded-[8px] border border-[#111827]/15 bg-white text-[13px] font-medium inline-flex items-center gap-1.5">
-              <Download className="w-4 h-4" strokeWidth={1.5} />
-              <span>Assessment Summary PDF</span>
-            </button>
-            <button type="button" onClick={() => downloadPdfReport('referral-report')} className="h-10 px-4 rounded-[8px] border border-[#111827]/15 bg-white text-[13px] font-medium inline-flex items-center gap-1.5">
-              <Download className="w-4 h-4" strokeWidth={1.5} />
-              <span>Referral Report PDF</span>
-            </button>
-          </div>
-        </div>
-      ) : section === 'audit' ? (
-        <div className="bg-white rounded-[12px] border border-[#111827]/10 overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#111827]/10 text-[15px] font-medium text-[#111827]">
-            Platform Audit Logs ({auditLogs.length})
-          </div>
-          <div className="divide-y divide-[#111827]/10 text-[12px]">
-            {auditLogs.length === 0 ? (
-              <div className="p-6 text-[#475569]">No audit logs recorded yet.</div>
-            ) : (
-              auditLogs.map((l) => (
-                <div key={l.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[#1D5FA7] mr-2">[{l.actor_role}] {l.action}</span>
-                    <span className="text-[#111827]">{l.summary}</span>
-                  </div>
-                  <span className="font-mono text-[#64748B]">{new Date(l.created_at).toLocaleString()}</span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      ) : section === 'notifications' ? (
-        <div className="space-y-5">
-          <form onSubmit={handleSendNotif} className="bg-white rounded-[12px] border border-[#111827]/10 p-5 space-y-3">
-            <div className="text-[15px] font-medium text-[#111827]">Send User Notification</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <select required value={notifUser} onChange={(e) => setNotifUser(e.target.value)} className="h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px] bg-white">
-                <option value="">Select recipient...</option>
-                {profiles.map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email} ({p.role})</option>)}
-              </select>
-              <input type="text" required value={notifTitle} onChange={(e) => setNotifTitle(e.target.value)} placeholder="Notification title *" className="h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px]" />
-            </div>
-            <textarea rows={2} required value={notifMsg} onChange={(e) => setNotifMsg(e.target.value)} placeholder="Message body *" className="w-full p-2.5 rounded-[8px] border border-[#111827]/15 text-[13px]" />
-            <button type="submit" className="h-9 px-4 rounded-[8px] bg-[#1D5FA7] text-white text-[13px] font-medium">Send Notification</button>
-          </form>
-          <div className="bg-white rounded-[12px] border border-[#111827]/10 divide-y divide-[#111827]/10 text-[13px]">
-            {notifications.map((n) => (
-              <div key={n.id} className="px-5 py-3">
-                <div className="font-medium text-[#111827]">{n.title}</div>
-                <div className="text-[12px] text-[#475569]">{n.message}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : section === 'sync' ? (
-        <div className="bg-white rounded-[12px] border border-[#111827]/10 overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#111827]/10 text-[15px] font-medium text-[#111827]">
-            Offline Synchronisation &amp; Conflict Log ({syncRecords.length})
-          </div>
-          {syncRecords.length === 0 ? (
-            <div className="p-6 text-[13px] text-[#475569]">No offline sync records logged yet.</div>
-          ) : (
-            <div className="divide-y divide-[#111827]/10 text-[12px]">
-              {syncRecords.map((s) => (
-                <div key={s.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[#0B2545]">{s.entity_type}</span> · op: <span className="font-mono text-[#64748B]">{s.operation_id.slice(0, 12)}</span> · v{s.local_version}→v{s.server_version}
-                  </div>
-                  <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${s.status === 'synced' ? 'bg-[#F0FDF4] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'}`}>{s.status}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       ) : (
-        <form onSubmit={handleSaveThresholds} className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4">
-          <div>
-            <h2 className="text-[16px] font-medium text-[#111827]">System Settings — Matching Engine Thresholds</h2>
-            <p className="text-[13px] text-[#475569] mt-0.5">
-              Configure semantic similarity cutoffs for the Python + MiniLM Matching Engine. These are configurable prototype parameters — never presented as official NSQF thresholds.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-[13px] font-medium text-[#111827] mb-1">Potential Match Minimum (0–1)</label>
-              <input type="number" step="0.02" min={0.2} max={0.95} value={potentialMin} onChange={(e) => setPotentialMin(Number(e.target.value))} className="w-full h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] font-mono" />
-            </div>
-            <div>
-              <label className="block text-[13px] font-medium text-[#111827] mb-1">Partial Match Minimum (0–1)</label>
-              <input type="number" step="0.02" min={0.1} max={0.85} value={partialMin} onChange={(e) => setPartialMin(Number(e.target.value))} className="w-full h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] font-mono" />
-            </div>
-            <div>
-              <label className="block text-[13px] font-medium text-[#111827] mb-1">Max Keyword Alignment Boost (0–0.25)</label>
-              <input type="number" step="0.01" min={0} max={0.25} value={kwBoostMax} onChange={(e) => setKwBoostMax(Number(e.target.value))} className="w-full h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] font-mono" />
-            </div>
-          </div>
-          <button type="submit" className="h-10 px-5 rounded-[8px] bg-[#1D5FA7] hover:bg-[#164A85] text-white text-[14px] font-medium">
-            Save Matching Settings
-          </button>
-        </form>
+        <AdminAuditAndSettingsTab
+          adminId={adminId}
+          profiles={profiles}
+          auditLogs={auditLogs}
+          assessmentAuditLogs={assessmentAuditLogs}
+          supabaseOk={!loadError}
+          supabaseError={loadError}
+          health={health}
+          potentialMin={potentialMin}
+          partialMin={partialMin}
+          kwBoostMax={kwBoostMax}
+          setPotentialMin={setPotentialMin}
+          setPartialMin={setPartialMin}
+          setKwBoostMax={setKwBoostMax}
+          onSaveThresholds={handleSaveThresholds}
+          onRecheckHealth={handleRecheckHealth}
+          onBanner={setBanner}
+        />
       )}
     </PortalShell>
   );

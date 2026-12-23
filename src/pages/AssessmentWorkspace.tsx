@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import { AppLayout } from '../components/Layout';
 import {
+  VOICE_LANGUAGES,
+  VoiceDictationButton,
+  appendSpokenText,
+} from '../components/VoiceDictationButton';
+import {
   AssessmentStatusBadge,
   EvidenceStageBadge,
   FrameworkSourceBadge,
@@ -91,6 +96,7 @@ export function AssessmentWorkspace() {
   const [humanComments, setHumanComments] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [aiFeedback, setAiFeedback] = useState<AIFeedback | null>(null);
+  const [voiceLang, setVoiceLang] = useState('en-IN');
 
   // Final sign-off state
   const [overallRecommendation, setOverallRecommendation] = useState('');
@@ -1052,23 +1058,53 @@ export function AssessmentWorkspace() {
 
                   {/* Structured questions */}
                   <div className="space-y-3">
-                    <h3 className="text-[14px] font-medium text-[#111827]">
-                      1. Structured oral / technical questions
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[14px] font-medium text-[#111827]">
+                        1. Structured oral / technical questions
+                      </h3>
+                      <label className="inline-flex items-center gap-1.5 text-[12px] text-[#475569]">
+                        <span>Voice language:</span>
+                        <select
+                          value={voiceLang}
+                          onChange={(e) => setVoiceLang(e.target.value)}
+                          className="h-7 px-2 rounded-[6px] border border-[#111827]/15 bg-white text-[12px] text-[#111827]"
+                        >
+                          {VOICE_LANGUAGES.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                     {activeComp.structured_questions.map((q, idx) => (
                       <div key={q.id} className="space-y-1">
                         <label className="block text-[13px] text-[#111827]">
                           <span className="font-mono text-[#6B7487]">Q{idx + 1}.</span> {q.prompt}
                         </label>
-                        <textarea
-                          rows={2}
-                          value={questionResponses[q.id] || ''}
-                          onChange={(e) =>
-                            setQuestionResponses((prev) => ({ ...prev, [q.id]: e.target.value }))
-                          }
-                          placeholder="Record candidate's verbal explanation or answer"
-                          className="w-full p-2.5 rounded-[8px] border border-[#111827]/15 text-[13px]"
-                        />
+                        <div className="relative">
+                          <textarea
+                            rows={3}
+                            value={questionResponses[q.id] || ''}
+                            onChange={(e) =>
+                              setQuestionResponses((prev) => ({ ...prev, [q.id]: e.target.value }))
+                            }
+                            placeholder="Record candidate's verbal explanation or answer (type or click Speak)"
+                            className="w-full p-2.5 pb-11 rounded-[8px] border border-[#111827]/15 text-[13px]"
+                          />
+                          <div className="absolute bottom-2 right-2">
+                            <VoiceDictationButton
+                              compact
+                              lang={voiceLang}
+                              onTranscript={(spoken) =>
+                                setQuestionResponses((prev) => ({
+                                  ...prev,
+                                  [q.id]: appendSpokenText(prev[q.id] || '', spoken),
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1114,25 +1150,47 @@ export function AssessmentWorkspace() {
                       <label className="block text-[13px] font-medium text-[#111827] mb-1">
                         Assessor practical observations
                       </label>
-                      <textarea
-                        rows={3}
-                        value={assessorObservations}
-                        onChange={(e) => setAssessorObservations(e.target.value)}
-                        placeholder="Describe directly observed steps, tool handling, safety habits, or mistakes"
-                        className="w-full p-2.5 rounded-[8px] border border-[#111827]/15 text-[13px]"
-                      />
+                      <div className="relative">
+                        <textarea
+                          rows={4}
+                          value={assessorObservations}
+                          onChange={(e) => setAssessorObservations(e.target.value)}
+                          placeholder="Describe directly observed steps, tool handling, safety habits, or mistakes"
+                          className="w-full p-2.5 pb-11 rounded-[8px] border border-[#111827]/15 text-[13px]"
+                        />
+                        <div className="absolute bottom-2 right-2">
+                          <VoiceDictationButton
+                            compact
+                            lang={voiceLang}
+                            onTranscript={(spoken) =>
+                              setAssessorObservations((prev) => appendSpokenText(prev, spoken))
+                            }
+                          />
+                        </div>
+                      </div>
                     </div>
                     <div>
                       <label className="block text-[13px] font-medium text-[#111827] mb-1">
                         Additional evidence notes (e.g. photo/media summary)
                       </label>
-                      <textarea
-                        rows={3}
-                        value={evidenceNotes}
-                        onChange={(e) => setEvidenceNotes(e.target.value)}
-                        placeholder="Note any supporting artifacts, site photos, or supervisor checks (text notes are used by AI)"
-                        className="w-full p-2.5 rounded-[8px] border border-[#111827]/15 text-[13px]"
-                      />
+                      <div className="relative">
+                        <textarea
+                          rows={4}
+                          value={evidenceNotes}
+                          onChange={(e) => setEvidenceNotes(e.target.value)}
+                          placeholder="Note any supporting artifacts, site photos, or supervisor checks (text notes are used by AI)"
+                          className="w-full p-2.5 pb-11 rounded-[8px] border border-[#111827]/15 text-[13px]"
+                        />
+                        <div className="absolute bottom-2 right-2">
+                          <VoiceDictationButton
+                            compact
+                            lang={voiceLang}
+                            onTranscript={(spoken) =>
+                              setEvidenceNotes((prev) => appendSpokenText(prev, spoken))
+                            }
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 

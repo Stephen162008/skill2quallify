@@ -184,7 +184,7 @@ export function CandidatePortal() {
 
   return (
     <PortalShell
-      portalTitle="Candidate / Worker Portal"
+      portalTitle="Candidate Portal"
       roleLabel="Candidate"
       navItems={navItems}
       activeId={section}
@@ -325,6 +325,7 @@ export function CandidatePortal() {
           userId={userId}
           isOnline={isOnline}
           experiences={experiences}
+          candidateProfile={candProfile}
           offlineQueue={offlineQueue}
           onReload={loadAll}
           onBanner={setBanner}

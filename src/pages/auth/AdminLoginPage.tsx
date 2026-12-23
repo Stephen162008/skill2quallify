@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, ShieldAlert, WifiOff } from 'lucide-react';
-import { AuthShell } from '../../components/AuthShell';
+import { AuthShell, PasswordInput } from '../../components/AuthShell';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 
@@ -169,9 +169,8 @@ export function AdminLoginPage() {
               Forgot password?
             </Link>
           </div>
-          <input
+          <PasswordInput
             id="adm-password"
-            type="password"
             required
             autoComplete="current-password"
             value={password}

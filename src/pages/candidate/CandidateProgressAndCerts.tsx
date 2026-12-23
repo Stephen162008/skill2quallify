@@ -11,6 +11,10 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import {
+  INDIA_STATES_AND_DISTRICTS,
+  INDIA_STATES_SORTED,
+} from '../../data/indiaLocations';
 import { downloadPdfReport } from '../../services/api';
 import { AssessmentStatusBadge } from '../../components/StatusBadges';
 import type {
@@ -494,12 +498,40 @@ export function CandidateProfileSection({
           <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
         </div>
         <div>
-          <label className="block text-[13px] font-medium text-[#111827] mb-1">State</label>
-          <input type="text" value={stateVal} onChange={(e) => setStateVal(e.target.value)} placeholder="e.g. Andhra Pradesh" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+          <label className="block text-[13px] font-medium text-[#111827] mb-1">Select State (India)</label>
+          <select
+            value={stateVal}
+            onChange={(e) => {
+              setStateVal(e.target.value);
+              setDistrict('');
+            }}
+            className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white"
+          >
+            <option value="">Select State / UT...</option>
+            {INDIA_STATES_SORTED.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label className="block text-[13px] font-medium text-[#111827] mb-1">District</label>
-          <input type="text" value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="e.g. Visakhapatnam" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+          <select
+            value={district}
+            disabled={!stateVal}
+            onChange={(e) => setDistrict(e.target.value)}
+            className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white disabled:bg-[#F4F6F9] disabled:text-[#94A3B8]"
+          >
+            <option value="">
+              {stateVal ? `Select District in ${stateVal}...` : 'Select State first'}
+            </option>
+            {(stateVal ? INDIA_STATES_AND_DISTRICTS[stateVal] || [] : []).map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Town / Village / Location</label>

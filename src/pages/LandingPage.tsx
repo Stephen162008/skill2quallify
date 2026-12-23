@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -9,11 +10,50 @@ import {
   UserCheck,
   ShieldCheck,
   Building2,
-  WifiOff,
-  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { PublicShell } from '../components/PublicShell';
 import { useAuth } from '../context/AuthContext';
+
+const ECOSYSTEM_LOGOS = [
+  {
+    name: 'NCVET',
+    subtitle: 'National Council for Vocational Education and Training',
+    image: '/images/ecosystem/ncvet.png',
+    url: 'https://ncvet.gov.in/',
+  },
+  {
+    name: 'NSDC',
+    subtitle: 'National Skill Development Corporation',
+    image: '/images/ecosystem/nsdc.png',
+    url: 'https://nsdcindia.org/',
+  },
+  {
+    name: 'Skill India',
+    subtitle: 'Skill India Mission',
+    image: '/images/ecosystem/skill-india.png',
+    url: 'https://www.skillindiadigital.gov.in/',
+  },
+  {
+    name: 'DGT',
+    subtitle: 'Directorate General of Training',
+    image: '/images/ecosystem/dgt.png',
+    url: 'https://dgt.gov.in/',
+  },
+  {
+    name: 'MSDE',
+    subtitle: 'Ministry of Skill Development and Entrepreneurship',
+    image: '/images/ecosystem/msde.png',
+    url: 'https://www.msde.gov.in/',
+  },
+  {
+    name: 'SSCs',
+    subtitle: 'Sector Skill Councils & NQR',
+    image: '/images/ecosystem/sscs.png',
+    url: 'https://www.nqr.gov.in/',
+  },
+];
 
 const QUICK_SERVICES = [
   {
@@ -55,6 +95,11 @@ const QUICK_SERVICES = [
 
 export function LandingPage() {
   const { profile } = useAuth();
+  const ecoScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollEcosystem = (dir: -1 | 1) => {
+    ecoScrollRef.current?.scrollBy({ left: dir * 280, behavior: 'smooth' });
+  };
   const dashboardPath =
     profile?.role === 'admin'
       ? '/admin'
@@ -231,9 +276,9 @@ export function LandingPage() {
                 <div className="w-10 h-10 rounded-[8px] bg-[#0B2545] text-white flex items-center justify-center">
                   <Briefcase className="w-5 h-5" strokeWidth={1.5} />
                 </div>
-                <h3 className="text-[18px] font-medium text-[#111827]">Candidate / Worker Portal</h3>
+                <h3 className="text-[18px] font-medium text-[#111827]">Candidate Portal</h3>
                 <p className="text-[14px] text-[#475569] leading-relaxed">
-                  Built in plain language for skilled workers. Submit experience in 5 steps, upload supporting documents, explore potential skills and gaps, track referrals, and download reports.
+                  Built in plain language for candidates. Submit experience in 5 steps, upload supporting documents, explore potential skills and gaps, track referrals, and download reports.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -297,37 +342,67 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Key Capabilities & Safeguards Strip */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-5 flex items-start gap-3.5">
-            <WifiOff className="w-5 h-5 text-[#1D5FA7] shrink-0 mt-0.5" strokeWidth={1.5} />
-            <div>
-              <h3 className="text-[15px] font-medium text-[#111827]">Offline Draft Capture &amp; Sync</h3>
-              <p className="text-[13px] text-[#475569] mt-1 leading-relaxed">
-                Candidates and assessors can save experience and evaluation drafts locally in IndexedDB and synchronize to Supabase with conflict detection when back online.
-              </p>
-            </div>
-          </div>
-          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-5 flex items-start gap-3.5">
-            <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0 mt-0.5" strokeWidth={1.5} />
-            <div>
-              <h3 className="text-[15px] font-medium text-[#111827]">Public NQR Reference Support</h3>
-              <p className="text-[13px] text-[#475569] mt-1 leading-relaxed">
-                Every qualification record displays its source URL, verification status, and clearly distinguishes public catalog references from official AB/AA-approved scoring rubrics.
-              </p>
-            </div>
-          </div>
-          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-5 flex items-start gap-3.5">
-            <ShieldCheck className="w-5 h-5 text-[#92400E] shrink-0 mt-0.5" strokeWidth={1.5} />
-            <div>
-              <h3 className="text-[15px] font-medium text-[#111827]">No Fabricated Certificates</h3>
-              <p className="text-[13px] text-[#475569] mt-1 leading-relaxed">
-                Skill2Qualify never generates fake certificates. It provides verified access to original AB-issued PDFs or official Awarding Body portal links after external certification.
-              </p>
-            </div>
-          </div>
+      {/* Horizontal Skill Recognition Ecosystem Strip */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-6">
+        <div className="text-center max-w-2xl mx-auto mb-6">
+          <h2 className="text-[20px] sm:text-[22px] font-medium text-[#111827]">
+            Indian Skill Recognition Ecosystem
+          </h2>
+          <p className="text-[13px] text-[#475569] mt-1">
+            Public directory references to India’s vocational education and RPL qualification ecosystem.
+          </p>
         </div>
+
+        <div className="relative flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => scrollEcosystem(-1)}
+            aria-label="Scroll ecosystem logos left"
+            className="h-10 w-10 rounded-full border border-[#111827]/12 bg-white hover:bg-[#EEF3F9] text-[#0B2545] inline-flex items-center justify-center shrink-0 transition-colors"
+          >
+            <ChevronLeft className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+
+          <div
+            ref={ecoScrollRef}
+            className="flex-1 flex items-stretch gap-4 overflow-x-auto scroll-smooth py-2 px-1"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {ECOSYSTEM_LOGOS.map((item) => (
+              <a
+                key={item.name}
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                title={item.subtitle}
+                className="min-w-[185px] sm:min-w-[205px] flex-1 bg-white rounded-[10px] border border-[#111827]/10 shadow-[0_2px_8px_rgba(11,37,69,0.05)] hover:border-[#1D5FA7]/40 px-4 py-4 flex flex-col items-center justify-center gap-2 transition-colors"
+              >
+                <div className="h-[74px] w-full flex items-center justify-center">
+                  <img
+                    src={item.image}
+                    alt={`${item.name} — ${item.subtitle}`}
+                    loading="lazy"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+                <span className="text-[12px] font-medium text-[#334155]">{item.name}</span>
+              </a>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => scrollEcosystem(1)}
+            aria-label="Scroll ecosystem logos right"
+            className="h-10 w-10 rounded-full border border-[#111827]/12 bg-white hover:bg-[#EEF3F9] text-[#0B2545] inline-flex items-center justify-center shrink-0 transition-colors"
+          >
+            <ChevronRight className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        <p className="text-center text-[11px] text-[#64748B] mt-3">
+          Reference directory only. Skill2Qualify is an academic prototype and does not imply official partnership, affiliation, or endorsement by NCVET, NSDC, DGT, MSDE, Skill India, or any Sector Skill Council.
+        </p>
       </section>
     </PublicShell>
   );

@@ -11,6 +11,7 @@ from backend.app.ai.matching_engine.matcher import run_and_persist_semantic_matc
 from backend.app.ai.ollama.extractor import (
     OllamaServiceError,
     check_ollama_status,
+    enhance_activity_text,
     extract_potential_skills,
     generate_assessor_feedback,
 )
@@ -18,6 +19,7 @@ from backend.app.core.config import settings
 from backend.app.reports.generators import SUPPORTED_REPORT_TYPES, generate_report_pdf
 from backend.app.schemas.ai import (
     AssessorFeedbackRequest,
+    EnhanceActivityRequest,
     IdentifySkillsRequest,
     MatchQualificationsRequest,
     OfflineExperienceSyncRequest,
@@ -170,6 +172,27 @@ def api_match_qualifications(
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Semantic matching failed: {exc}")
+
+
+@router.post("/api/v1/ai/enhance-activity")
+def api_enhance_activity(
+    body: EnhanceActivityRequest,
+    user: AuthenticatedUser = Depends(require_candidate),
+) -> Dict[str, Any]:
+    ai_rate_limiter.check(f"enhance:{user.id}")
+    try:
+        enhanced, duration_ms = enhance_activity_text(
+            text=body.text,
+            job_role=body.job_role,
+            occupation=body.occupation,
+        )
+        return {
+            "enhanced_text": enhanced,
+            "model": settings.OLLAMA_MODEL,
+            "duration_ms": duration_ms,
+        }
+    except OllamaServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
 @router.post("/api/v1/ai/assessor-feedback")

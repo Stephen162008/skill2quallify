@@ -186,7 +186,7 @@ export function PublicShell({ children }: PublicShellProps) {
               <img src="/logo.png" alt="Skill2Qualify" className="h-7 w-auto object-contain" />
             </div>
             <p className="text-[#CBD5E1] leading-relaxed max-w-md">
-              Skill2Qualify helps workers document informal work experience, explore relevant qualification standards, and undergo structured human assessment. Built by Team Restart, NSRIT.
+              Skill2Qualify helps candidates document informal work experience, explore relevant qualification standards, and undergo structured human assessment. Built by Team Restart, NSRIT.
             </p>
             <p className="text-[12px] text-[#94A3B8] leading-relaxed">
               Boundary notice: Skill2Qualify is an RPL support platform and does not independently issue official certificates. Final competency verification and certification remain with authorised assessors and recognised Awarding Bodies.

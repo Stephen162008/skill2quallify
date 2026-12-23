@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Edit3,
@@ -8,17 +8,29 @@ import {
   RefreshCw,
   WifiOff,
   CheckCircle2,
-  AlertTriangle,
+  Sparkles,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { enhanceActivityWithAi } from '../../services/api';
+import {
+  VOICE_LANGUAGES,
+  VoiceDictationButton,
+  appendSpokenText,
+} from '../../components/VoiceDictationButton';
+import {
+  INDIA_STATES_AND_DISTRICTS,
+  INDIA_STATES_SORTED,
+} from '../../data/indiaLocations';
+import { getPresetsForRole } from '../../data/tradePresets';
 import type { CandidateOfflineExperienceDraft } from '../../lib/offlineDb';
 import {
   queueCandidateExperienceOffline,
   resolveCandidateExperienceConflict,
   syncCandidateExperienceQueue,
 } from '../../lib/candidateSync';
-import type { CandidateEvidenceFile, ExperienceRecord } from '../../types/platform';
+import type { CandidateEvidenceFile, CandidateProfile, ExperienceRecord } from '../../types/platform';
 
 const EXP_TYPES: { value: ExperienceRecord['experience_type']; label: string }[] = [
   { value: 'employment', label: 'Employment / Job' },
@@ -37,10 +49,31 @@ const STEPS = [
   '5. Review & Submit',
 ];
 
+function calculateDurationMonths(startStr: string, endStr: string): number | null {
+  if (!startStr) return null;
+  const start = new Date(`${startStr}T00:00:00`);
+  const end = endStr ? new Date(`${endStr}T00:00:00`) : new Date();
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  if (end < start) return 0;
+  if (
+    end.getFullYear() === start.getFullYear() &&
+    end.getMonth() === start.getMonth() &&
+    end.getDate() === start.getDate()
+  ) {
+    return 0;
+  }
+  const rawMonths =
+    (end.getFullYear() - start.getFullYear()) * 12 +
+    (end.getMonth() - start.getMonth()) +
+    (end.getDate() - start.getDate() >= 15 ? 1 : 0);
+  return Math.min(600, Math.max(1, rawMonths));
+}
+
 export function CandidateExperienceSection({
   userId,
   isOnline,
   experiences,
+  candidateProfile,
   offlineQueue,
   onReload,
   onBanner,
@@ -48,6 +81,7 @@ export function CandidateExperienceSection({
   userId: string;
   isOnline: boolean;
   experiences: ExperienceRecord[];
+  candidateProfile?: CandidateProfile | null;
   offlineQueue: CandidateOfflineExperienceDraft[];
   onReload: () => Promise<void>;
   onBanner: (b: { type: 'success' | 'error' | 'info'; text: string } | null) => void;
@@ -62,17 +96,49 @@ export function CandidateExperienceSection({
   const [expType, setExpType] = useState<ExperienceRecord['experience_type']>('employment');
   const [jobRole, setJobRole] = useState('');
   const [occupation, setOccupation] = useState('');
+  const [customOccupation, setCustomOccupation] = useState('');
   const [organisation, setOrganisation] = useState('');
-  const [location, setLocation] = useState('');
+  const [customOrganisation, setCustomOrganisation] = useState('');
+  const [selectedState, setSelectedState] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [pinCode, setPinCode] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [durationMonths, setDurationMonths] = useState(12);
   const [activities, setActivities] = useState('');
+  const [originalActivitiesBeforeAi, setOriginalActivitiesBeforeAi] = useState<string | null>(null);
+  const [enhancingAi, setEnhancingAi] = useState(false);
+  const [voiceLang, setVoiceLang] = useState('en-IN');
   const [toolsUsed, setToolsUsed] = useState('');
   const [techniquesApplied, setTechniquesApplied] = useState('');
   const [responsibilities, setResponsibilities] = useState('');
   const [attachFile, setAttachFile] = useState<File | null>(null);
   const [attachDesc, setAttachDesc] = useState('');
+
+  const rolePresets = useMemo(() => getPresetsForRole(jobRole), [jobRole]);
+  const useStructuredDropdowns = expType !== 'other' && jobRole.trim().length >= 2;
+  const availableDistricts = useMemo(
+    () => (selectedState ? INDIA_STATES_AND_DISTRICTS[selectedState] || [] : []),
+    [selectedState]
+  );
+
+  const effectiveOccupation =
+    useStructuredDropdowns && occupation === '__custom__'
+      ? customOccupation.trim()
+      : occupation.trim();
+
+  const effectiveOrganisation =
+    useStructuredDropdowns && organisation === '__custom__'
+      ? customOrganisation.trim()
+      : organisation.trim();
+
+  const composedLocation = [
+    selectedDistrict.trim(),
+    selectedState.trim(),
+    pinCode.trim() ? `PIN ${pinCode.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const resetForm = () => {
     setEditing(null);
@@ -80,12 +146,17 @@ export function CandidateExperienceSection({
     setExpType('employment');
     setJobRole('');
     setOccupation('');
+    setCustomOccupation('');
     setOrganisation('');
-    setLocation('');
+    setCustomOrganisation('');
+    setSelectedState('');
+    setSelectedDistrict('');
+    setPinCode('');
     setStartDate('');
     setEndDate('');
     setDurationMonths(12);
     setActivities('');
+    setOriginalActivitiesBeforeAi(null);
     setToolsUsed('');
     setTechniquesApplied('');
     setResponsibilities('');
@@ -104,18 +175,70 @@ export function CandidateExperienceSection({
     setExpType(e.experience_type);
     setJobRole(e.job_role);
     setOccupation(e.occupation || '');
+    setCustomOccupation('');
     setOrganisation(e.organisation || '');
-    setLocation(e.location || '');
+    setCustomOrganisation('');
+
+    // Parse "District, State, PIN 530001" back if possible
+    const loc = e.location || '';
+    const pinMatch = loc.match(/\b(\d{6})\b/);
+    setPinCode(pinMatch ? pinMatch[1] : '');
+    const matchedState = INDIA_STATES_SORTED.find((st) =>
+      loc.toLowerCase().includes(st.toLowerCase())
+    );
+    setSelectedState(matchedState || '');
+    const matchedDist = matchedState
+      ? (INDIA_STATES_AND_DISTRICTS[matchedState] || []).find((d) =>
+          loc.toLowerCase().includes(d.toLowerCase())
+        )
+      : '';
+    setSelectedDistrict(matchedDist || '');
+
     setStartDate(e.start_date || '');
     setEndDate(e.end_date || '');
     setDurationMonths(e.duration_months || 1);
     setActivities(e.activities || e.tasks_performed || '');
+    setOriginalActivitiesBeforeAi(null);
     setToolsUsed(e.tools_used || '');
     setTechniquesApplied(e.techniques_applied || '');
     setResponsibilities(e.responsibilities || e.description || '');
     setAttachFile(null);
     setAttachDesc('');
     setWizardOpen(true);
+  };
+
+  const handleEnhanceActivity = async () => {
+    if (activities.trim().length < 3) {
+      onBanner({ type: 'error', text: 'Please type a short phrase first (e.g. "work in switches and wires") before clicking Fix my writing.' });
+      return;
+    }
+    if (!isOnline) {
+      onBanner({ type: 'error', text: 'Local AI Enhance requires the backend to verify your session.' });
+      return;
+    }
+    setEnhancingAi(true);
+    onBanner(null);
+    try {
+      const prevText = activities;
+      const res = await enhanceActivityWithAi({
+        text: prevText,
+        job_role: jobRole.trim(),
+        occupation: effectiveOccupation,
+      });
+      setOriginalActivitiesBeforeAi(prevText);
+      setActivities(res.enhanced_text);
+      onBanner({
+        type: 'success',
+        text: `Enhanced with local Ollama (${res.model}) in ${Math.max(1, Math.round(res.duration_ms / 1000))}s. Review and edit if needed.`,
+      });
+    } catch (err) {
+      onBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Local AI Enhance failed. Check that Ollama & FastAPI are running.',
+      });
+    } finally {
+      setEnhancingAi(false);
+    }
   };
 
   const handleSaveExperience = async (status: 'draft' | 'submitted') => {
@@ -136,9 +259,9 @@ export function CandidateExperienceSection({
     const payload: CandidateOfflineExperienceDraft['payload'] = {
       experience_type: expType,
       job_role: jobRole.trim(),
-      occupation: occupation.trim() || jobRole.trim(),
-      organisation: organisation.trim(),
-      location: location.trim(),
+      occupation: effectiveOccupation || jobRole.trim(),
+      organisation: effectiveOrganisation,
+      location: composedLocation,
       start_date: startDate || null,
       end_date: endDate || null,
       duration_months: Math.max(0, Number(durationMonths) || 0),
@@ -401,27 +524,199 @@ export function CandidateExperienceSection({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">Job role / Experience title *</label>
-                <input type="text" value={jobRole} onChange={(e) => setJobRole(e.target.value)} placeholder="e.g. Self-employed Tailor or Domestic Electrician" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                <input
+                  type="text"
+                  value={jobRole}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    setJobRole(nextRole);
+                    if (expType !== 'other') {
+                      const nextPresets = getPresetsForRole(nextRole);
+                      if (nextPresets.matched && (!occupation || !nextPresets.occupations.includes(occupation))) {
+                        setOccupation(nextPresets.occupations[0]);
+                      }
+                    }
+                  }}
+                  placeholder="e.g. Electrician, Tailor, Plumber, Welder, Mechanic"
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                />
+                {expType !== 'other' && jobRole.trim().length >= 2 && (
+                  <p className="text-[11px] text-[#1D5FA7] mt-1">
+                    {rolePresets.matched
+                      ? 'Matching Occupation / Trade & Organisation dropdown options loaded.'
+                      : 'Select from Occupation / Trade & Organisation dropdowns or choose "Other".'}
+                  </p>
+                )}
               </div>
+
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">Occupation / Trade</label>
-                <input type="text" value={occupation} onChange={(e) => setOccupation(e.target.value)} placeholder="e.g. Tailoring, Electrical Wiring, Plumbing" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                {useStructuredDropdowns ? (
+                  <div className="space-y-2">
+                    <select
+                      value={
+                        rolePresets.occupations.includes(occupation) || occupation === '__custom__'
+                          ? occupation
+                          : occupation
+                          ? '__custom__'
+                          : ''
+                      }
+                      onChange={(e) => {
+                        setOccupation(e.target.value);
+                        if (e.target.value !== '__custom__') setCustomOccupation('');
+                      }}
+                      className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white"
+                    >
+                      <option value="">Select Occupation / Trade...</option>
+                      {rolePresets.occupations.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                      <option value="__custom__">Other (enter manually)</option>
+                    </select>
+                    {(occupation === '__custom__' || (occupation && !rolePresets.occupations.includes(occupation))) && (
+                      <input
+                        type="text"
+                        value={occupation === '__custom__' ? customOccupation : occupation}
+                        onChange={(e) => {
+                          setOccupation('__custom__');
+                          setCustomOccupation(e.target.value);
+                        }}
+                        placeholder="Enter your occupation or trade"
+                        className="w-full h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px]"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={occupation}
+                    onChange={(e) => setOccupation(e.target.value)}
+                    placeholder="e.g. Tailoring, Electrical Wiring, Plumbing"
+                    className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                  />
+                )}
               </div>
+
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">Organisation / Workplace (optional)</label>
-                <input type="text" value={organisation} onChange={(e) => setOrganisation(e.target.value)} placeholder="e.g. Local tailoring shop / Self-employed" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                {useStructuredDropdowns ? (
+                  <div className="space-y-2">
+                    <select
+                      value={
+                        rolePresets.organisations.includes(organisation) || organisation === '__custom__'
+                          ? organisation
+                          : organisation
+                          ? '__custom__'
+                          : ''
+                      }
+                      onChange={(e) => {
+                        setOrganisation(e.target.value);
+                        if (e.target.value !== '__custom__') setCustomOrganisation('');
+                      }}
+                      className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white"
+                    >
+                      <option value="">Select Organisation / Workplace...</option>
+                      {rolePresets.organisations.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                      <option value="__custom__">Other (enter workplace name)</option>
+                    </select>
+                    {(organisation === '__custom__' || (organisation && !rolePresets.organisations.includes(organisation))) && (
+                      <input
+                        type="text"
+                        value={organisation === '__custom__' ? customOrganisation : organisation}
+                        onChange={(e) => {
+                          setOrganisation('__custom__');
+                          setCustomOrganisation(e.target.value);
+                        }}
+                        placeholder="Enter workshop, contractor, or shop name"
+                        className="w-full h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px]"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={organisation}
+                    onChange={(e) => setOrganisation(e.target.value)}
+                    placeholder="e.g. Local tailoring shop / Self-employed"
+                    className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                  />
+                )}
               </div>
+
               <div>
-                <label className="block text-[13px] font-medium text-[#111827] mb-1">Location (Town / District)</label>
-                <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Visakhapatnam, Andhra Pradesh" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                <label className="block text-[13px] font-medium text-[#111827] mb-1">Select State (India)</label>
+                <select
+                  value={selectedState}
+                  onChange={(e) => {
+                    setSelectedState(e.target.value);
+                    setSelectedDistrict('');
+                  }}
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white"
+                >
+                  <option value="">Select State / UT...</option>
+                  {INDIA_STATES_SORTED.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
               </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-[#111827] mb-1">District</label>
+                <select
+                  value={selectedDistrict}
+                  disabled={!selectedState}
+                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white disabled:bg-[#F4F6F9] disabled:text-[#94A3B8]"
+                >
+                  <option value="">{selectedState ? `Select District in ${selectedState}...` : 'Select State first'}</option>
+                  {availableDistricts.map((dist) => (
+                    <option key={dist} value={dist}>{dist}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-[#111827] mb-1">PIN Code</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="e.g. 530001"
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] font-mono tabular-nums"
+                />
+              </div>
+
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">Start date (optional)</label>
-                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setStartDate(nextStart);
+                    const computed = calculateDurationMonths(nextStart, endDate);
+                    if (computed !== null) setDurationMonths(computed);
+                  }}
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                />
               </div>
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">End date (leave blank if current)</label>
-                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    setEndDate(nextEnd);
+                    const computed = calculateDurationMonths(startDate, nextEnd);
+                    if (computed !== null) setDurationMonths(computed);
+                  }}
+                  className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                />
               </div>
               <div>
                 <label className="block text-[13px] font-medium text-[#111827] mb-1">Duration (months)</label>
@@ -433,8 +728,65 @@ export function CandidateExperienceSection({
           {step === 2 && (
             <div className="space-y-4">
               <div>
-                <label className="block text-[13px] font-medium text-[#111827] mb-1">Work activities &amp; tasks performed *</label>
-                <textarea rows={4} value={activities} onChange={(e) => setActivities(e.target.value)} placeholder="Describe in plain words what you do day to day, e.g. taking body measurements, cutting fabrics, operating sewing machines, stitching garments, performing alterations..." className="w-full p-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label className="block text-[13px] font-medium text-[#111827]">Work activities &amp; tasks performed *</label>
+                  <label className="inline-flex items-center gap-1.5 text-[12px] text-[#475569]">
+                    <span>Voice language:</span>
+                    <select
+                      value={voiceLang}
+                      onChange={(e) => setVoiceLang(e.target.value)}
+                      className="h-7 px-2 rounded-[6px] border border-[#111827]/15 bg-white text-[12px] text-[#111827]"
+                    >
+                      {VOICE_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="relative">
+                  <textarea
+                    rows={5}
+                    value={activities}
+                    onChange={(e) => setActivities(e.target.value)}
+                    placeholder="Describe in plain words what you do day to day, e.g. work in switches and wires... (type or click Speak)"
+                    className="w-full p-3 pb-12 rounded-[8px] border border-[#111827]/15 text-[14px]"
+                  />
+                  <div className="absolute bottom-2.5 right-2.5 flex flex-wrap items-center justify-end gap-1.5">
+                    <VoiceDictationButton
+                      compact
+                      lang={voiceLang}
+                      onTranscript={(spoken) => setActivities((prev) => appendSpokenText(prev, spoken))}
+                    />
+                    {originalActivitiesBeforeAi !== null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivities(originalActivitiesBeforeAi);
+                          setOriginalActivitiesBeforeAi(null);
+                        }}
+                        className="h-8 px-2.5 rounded-[6px] border border-[#111827]/15 bg-white hover:bg-[#F4F6F9] text-[12px] text-[#475569] inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+                        <span>Undo</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={enhancingAi || activities.trim().length < 3 || !isOnline}
+                      onClick={handleEnhanceActivity}
+                      title="Fix my writing using local Ollama gemma4:26b"
+                      className="h-8 px-3 rounded-[6px] bg-[#0B2545] hover:bg-[#163A66] disabled:opacity-45 text-white text-[12px] font-medium inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 text-[#D99B16] ${enhancingAi ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                      <span>{enhancingAi ? 'Fixing...' : 'Fix my writing'}</span>
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  Uses local Ollama <code className="font-mono">gemma4:26b</code> to polish your wording without inventing unstated skills.
+                </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -480,8 +832,9 @@ export function CandidateExperienceSection({
             <div className="bg-[#F4F6F9] rounded-[10px] border border-[#111827]/10 p-4 space-y-2 text-[13px]">
               <div className="font-medium text-[#0B2545] text-[14px]">Review before submitting</div>
               <div><strong>Type:</strong> {EXP_TYPES.find((t) => t.value === expType)?.label}</div>
-              <div><strong>Role / Occupation:</strong> {jobRole || '—'} {occupation ? `(${occupation})` : ''}</div>
-              <div><strong>Organisation / Duration:</strong> {organisation || 'Independent'} · {durationMonths} months</div>
+              <div><strong>Role / Occupation:</strong> {jobRole || '—'} {effectiveOccupation ? `(${effectiveOccupation})` : ''}</div>
+              <div><strong>Organisation / Duration:</strong> {effectiveOrganisation || 'Independent'} · {durationMonths} months</div>
+              {composedLocation && <div><strong>Location:</strong> {composedLocation}</div>}
               <div><strong>Activities:</strong> {activities || '—'}</div>
               {toolsUsed && <div><strong>Tools:</strong> {toolsUsed}</div>}
               {attachFile && <div><strong>Attached document:</strong> {attachFile.name}</div>}
@@ -531,9 +884,113 @@ export function CandidateExperienceSection({
 
       {/* Experience List */}
       {experiences.length === 0 ? (
-        <div className="bg-white rounded-[12px] border border-[#111827]/10 p-8 text-center text-[14px] text-[#475569]">
-          No work experience records yet. Click <strong>Add Experience</strong> above to start the 5-step wizard.
-        </div>
+        candidateProfile &&
+        (candidateProfile.trade ||
+          (candidateProfile.years_experience ?? 0) > 0 ||
+          (candidateProfile.claimed_skills?.length ?? 0) > 0 ||
+          (candidateProfile.work_history?.length ?? 0) > 0 ||
+          candidateProfile.self_declaration_notes) ? (
+          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-[15px] font-medium text-[#111827]">
+                    Declared Profile Background
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-[6px] bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[11px] font-medium">
+                    From your profile
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#64748B] mt-0.5">
+                  This background comes from your earlier profile declaration. Add it as a structured experience record to run AI skill extraction and document uploads.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const firstHistory = candidateProfile.work_history?.[0];
+                  resetForm();
+                  setJobRole(firstHistory?.role || candidateProfile.trade || '');
+                  setOccupation(candidateProfile.trade || '');
+                  setOrganisation(firstHistory?.employer_or_context || '');
+                  setDurationMonths(
+                    firstHistory?.duration_months ||
+                      Math.max(1, (candidateProfile.years_experience || 1) * 12)
+                  );
+                  setActivities(
+                    firstHistory?.tasks_performed ||
+                      candidateProfile.self_declaration_notes ||
+                      (candidateProfile.claimed_skills?.length
+                        ? `Experienced in: ${candidateProfile.claimed_skills.join(', ')}`
+                        : '')
+                  );
+                  setToolsUsed(firstHistory?.tools_used || '');
+                  setStep(1);
+                  setWizardOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-[8px] bg-[#1D5FA7] hover:bg-[#164A85] text-white text-[12px] font-medium shrink-0"
+              >
+                Add as structured experience
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#111827]/10 text-[13px]">
+              {candidateProfile.trade && (
+                <div>
+                  <span className="text-[#64748B]">Primary Trade:</span>{' '}
+                  <strong className="font-medium text-[#111827]">{candidateProfile.trade}</strong>
+                </div>
+              )}
+              {(candidateProfile.years_experience ?? 0) > 0 && (
+                <div>
+                  <span className="text-[#64748B]">Declared Experience:</span>{' '}
+                  <strong className="font-medium text-[#111827]">
+                    {candidateProfile.years_experience} year{candidateProfile.years_experience === 1 ? '' : 's'}
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            {candidateProfile.claimed_skills && candidateProfile.claimed_skills.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {candidateProfile.claimed_skills.map((skill, idx) => (
+                  <span
+                    key={`${skill}-${idx}`}
+                    className="px-2.5 py-1 rounded-full bg-[#F4F6F9] border border-[#111827]/10 text-[12px] text-[#334155]"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {candidateProfile.work_history && candidateProfile.work_history.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {candidateProfile.work_history.map((wh) => (
+                  <div
+                    key={wh.id}
+                    className="p-3 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/10 text-[12px] space-y-0.5"
+                  >
+                    <div className="font-medium text-[#111827]">
+                      {wh.role || candidateProfile.trade}
+                      {wh.employer_or_context ? ` · ${wh.employer_or_context}` : ''}
+                      {wh.duration_months ? ` · ${wh.duration_months} months` : ''}
+                    </div>
+                    {wh.tasks_performed && <div className="text-[#475569]">{wh.tasks_performed}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {candidateProfile.self_declaration_notes && (
+              <p className="text-[13px] text-[#334155]">{candidateProfile.self_declaration_notes}</p>
+            )}
+          </div>
+        ) : (
+          <div className="bg-white rounded-[12px] border border-[#111827]/10 p-8 text-center text-[14px] text-[#475569]">
+            No work experience records yet. Click <strong>Add Experience</strong> above to start the 5-step wizard.
+          </div>
+        )
       ) : (
         <div className="space-y-3">
           {experiences.map((exp) => (

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Clock, LogOut } from 'lucide-react';
+import { ArrowLeft, Clock, Eye, EyeOff, LogOut } from 'lucide-react';
 import type { Profile } from '../types/database';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +18,35 @@ export function validateStrongPassword(password: string): string | null {
     return 'Password must include at least one number.';
   }
   return null;
+}
+
+export function PasswordInput({
+  className = '',
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className={`${className} pr-10`.trim()}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        title={visible ? 'Hide password' : 'Show password'}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#111827] transition-colors"
+      >
+        {visible ? (
+          <EyeOff className="w-4 h-4" strokeWidth={1.5} />
+        ) : (
+          <Eye className="w-4 h-4" strokeWidth={1.5} />
+        )}
+      </button>
+    </div>
+  );
 }
 
 interface AuthShellProps {

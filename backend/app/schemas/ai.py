@@ -64,6 +64,16 @@ class MatchQualificationsRequest(BaseModel):
     framework_ids: Optional[List[str]] = None
 
 
+class EnhanceActivityRequest(BaseModel):
+    text: str = Field(..., min_length=3, max_length=2500)
+    job_role: str = Field(default="", max_length=160)
+    occupation: str = Field(default="", max_length=160)
+
+
+class EnhanceActivityPayload(BaseModel):
+    enhanced_text: str = Field(..., min_length=3, max_length=2500)
+
+
 class AssessorFeedbackRequest(BaseModel):
     assessmentId: str = Field(..., validation_alias=AliasChoices("assessmentId", "assessment_id"))
     competencyId: str = Field(..., validation_alias=AliasChoices("competencyId", "competency_id"))

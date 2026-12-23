@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "backend": "python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000",
-    "ai:server": "python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000",
+    "backend": "python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload",
+    "ai:server": "python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"

@@ -158,18 +158,9 @@ export function AdminUsersSection({
                   {p.assessor_reg_id ? ` · Reg: ${p.assessor_reg_id}` : ''}
                 </div>
               </div>
-              {p.role !== 'admin' && (
+              {mode === 'assessors' && p.role === 'assessor' && (
                 <div className="flex flex-wrap gap-1.5">
-                  {p.role === 'candidate' ? (
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateUser(p, { role: 'assessor', assessor_approved: true, account_status: 'active' }, `Promoted ${p.email} to approved assessor`)}
-                      className="h-8 px-3 rounded-[6px] border border-[#111827]/15 bg-white hover:bg-[#F4F6F9] text-[12px] inline-flex items-center gap-1"
-                    >
-                      <UserCheck className="w-3.5 h-3.5 text-[#15803D]" strokeWidth={1.5} />
-                      <span>Promote to Assessor</span>
-                    </button>
-                  ) : p.assessor_approved ? (
+                  {p.assessor_approved ? (
                     <button
                       type="button"
                       onClick={() => handleUpdateUser(p, { assessor_approved: false, account_status: 'disabled' }, `Disabled assessor ${p.email}`)}

@@ -13,6 +13,7 @@ from backend.app.core.config import settings
 from backend.app.schemas.ai import (
     STANDARD_SKILL_CATEGORIES,
     AssessorFeedbackPayload,
+    EnhanceActivityPayload,
     ExtractedSkillItem,
     OllamaSkillExtractionPayload,
 )
@@ -66,22 +67,32 @@ def _strip_json_fences(raw: str) -> str:
 def _call_ollama_chat(
     system_prompt: str,
     user_prompt: str,
-    json_schema: Dict[str, Any],
+    json_schema: Dict[str, Any] | None = None,
+    *,
+    num_ctx: int = 4096,
+    num_predict: int | None = None,
+    keep_alive: str = "30m",
 ) -> Tuple[str, int]:
-    payload = {
+    options: Dict[str, Any] = {
+        "temperature": 0.1,
+        "num_ctx": num_ctx,
+    }
+    if num_predict is not None:
+        options["num_predict"] = num_predict
+
+    payload: Dict[str, Any] = {
         "model": settings.OLLAMA_MODEL,
         "stream": False,
         "think": False,
-        "format": json_schema,
-        "options": {
-            "temperature": 0.1,
-            "num_ctx": 4096,
-        },
+        "keep_alive": keep_alive,
+        "options": options,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
     }
+    if json_schema is not None:
+        payload["format"] = json_schema
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         f"{settings.OLLAMA_BASE_URL}/api/chat",
@@ -297,3 +308,41 @@ def generate_assessor_feedback(
     raw_content, duration_ms = _call_ollama_chat(system_prompt, user_prompt, schema)
     feedback = parse_and_validate_assessor_feedback(raw_content)
     return feedback, duration_ms
+
+
+def enhance_activity_text(
+    *,
+    text: str,
+    job_role: str = "",
+    occupation: str = "",
+) -> Tuple[str, int]:
+    """
+    Fast rewrite of rough informal worker activity descriptions into clear,
+    factual occupational phrasing using local Ollama gemma4:26b.
+    Uses compact context (num_ctx=1024), tight token cap (num_predict=96),
+    keep_alive='30m', and plain-text output (no JSON grammar overhead) for
+    fast 1-3s warm responses while never inventing unstated skills.
+    """
+    system_prompt = (
+        "Rewrite the worker's rough work-activity note into 1-2 short, clear, professional sentences. "
+        "Example: 'work in switches and wires' -> 'Skilled in electrical wiring and switch installation.' "
+        "Never invent new tools, years, or certifications. Output ONLY the rewritten sentence(s), no quotes or preamble."
+    )
+
+    user_prompt = (
+        f"Role: {job_role or 'Worker'}. "
+        f"Note: {text.strip()[:1200]}"
+    )
+
+    raw_content, duration_ms = _call_ollama_chat(
+        system_prompt,
+        user_prompt,
+        json_schema=None,
+        num_ctx=1024,
+        num_predict=96,
+        keep_alive="30m",
+    )
+    cleaned = raw_content.strip().strip('"').strip("'").strip()
+    if not cleaned:
+        raise OllamaServiceError(502, "Ollama returned an empty rewrite.")
+    return cleaned, duration_ms

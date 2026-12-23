@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
-import { AuthShell, validateStrongPassword } from '../../components/AuthShell';
+import { AuthShell, PasswordInput, validateStrongPassword } from '../../components/AuthShell';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 
@@ -207,9 +207,8 @@ export function ResetPasswordPage() {
             <label htmlFor="rp-pw" className="block text-[13px] font-medium text-[#111827] mb-1">
               New password
             </label>
-            <input
+            <PasswordInput
               id="rp-pw"
-              type="password"
               required
               autoComplete="new-password"
               value={password}
@@ -223,9 +222,8 @@ export function ResetPasswordPage() {
             <label htmlFor="rp-confirm" className="block text-[13px] font-medium text-[#111827] mb-1">
               Confirm new password
             </label>
-            <input
+            <PasswordInput
               id="rp-confirm"
-              type="password"
               required
               autoComplete="new-password"
               value={confirmPassword}

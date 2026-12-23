@@ -35,7 +35,7 @@ export function LoginPage() {
               <User className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div>
-              <div className="text-[15px] font-medium text-[#111827]">Candidate / Worker</div>
+              <div className="text-[15px] font-medium text-[#111827]">Candidate</div>
               <p className="text-[13px] text-[#4B5565] mt-0.5">
                 Share your practical work experience, track assessment progress, and view your skill profile.
               </p>
@@ -46,14 +46,14 @@ export function LoginPage() {
               to="/login/candidate"
               className="h-9 px-4 rounded-[8px] bg-[#1E40AF] hover:bg-[#1E3A8A] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>Worker sign in</span>
+              <span>Candidate sign in</span>
               <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
             </Link>
             <Link
               to="/signup/candidate"
               className="h-9 px-3.5 rounded-[8px] border border-[#111827]/15 bg-white hover:bg-[#ECEFF4] text-[#111827] text-[13px] font-medium inline-flex items-center transition-colors"
             >
-              Create worker account
+              Create candidate account
             </Link>
           </div>
         </div>

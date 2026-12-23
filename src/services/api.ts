@@ -42,12 +42,16 @@ export interface BackendHealth {
 }
 
 export async function fetchBackendHealth(): Promise<BackendHealth | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4000);
   try {
-    const resp = await fetch(`${API_BASE}/api/health`);
+    const resp = await fetch(`${API_BASE}/api/health`, { signal: controller.signal });
     if (!resp.ok) return null;
     return (await resp.json()) as BackendHealth;
   } catch {
     return null;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -74,6 +78,25 @@ export async function runSemanticQualificationMatching(frameworkIds?: string[]) 
     method: 'POST',
     headers,
     body: JSON.stringify({ framework_ids: frameworkIds || null }),
+  });
+  if (!resp.ok) throw new Error(await parseError(resp));
+  return resp.json();
+}
+
+export async function enhanceActivityWithAi(payload: {
+  text: string;
+  job_role?: string;
+  occupation?: string;
+}): Promise<{ enhanced_text: string; model: string; duration_ms: number }> {
+  const headers = await getAuthHeaders();
+  const resp = await fetch(`${API_BASE}/api/v1/ai/enhance-activity`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: payload.text,
+      job_role: payload.job_role || '',
+      occupation: payload.occupation || '',
+    }),
   });
   if (!resp.ok) throw new Error(await parseError(resp));
   return resp.json();

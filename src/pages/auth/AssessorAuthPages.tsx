@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, WifiOff, Clock } from 'lucide-react';
-import { AuthShell, AwaitingApprovalCard, validateStrongPassword } from '../../components/AuthShell';
+import { AuthShell, AwaitingApprovalCard, PasswordInput, validateStrongPassword } from '../../components/AuthShell';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 
@@ -68,6 +68,9 @@ export function AssessorLoginPage() {
       }
       if (loaded.role !== 'assessor') {
         await signOut();
+        if (loaded.role === 'admin') {
+          throw new Error('Invalid login credentials.');
+        }
         throw new Error(
           `This account is registered as "${loaded.role}". Please sign in using the ${loaded.role} portal.`
         );
@@ -128,9 +131,8 @@ export function AssessorLoginPage() {
               Forgot password?
             </Link>
           </div>
-          <input
+          <PasswordInput
             id="assr-password"
-            type="password"
             required
             autoComplete="current-password"
             value={password}
@@ -335,9 +337,8 @@ export function AssessorSignupPage() {
           <label htmlFor="as-password" className="block text-[13px] font-medium text-[#111827] mb-1">
             Password
           </label>
-          <input
+          <PasswordInput
             id="as-password"
-            type="password"
             required
             autoComplete="new-password"
             value={password}
