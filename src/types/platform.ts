@@ -1,5 +1,30 @@
 export * from './database';
 
+export type OrgStatus =
+  | 'pending_verification'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'suspended'
+  | 'inactive';
+
+export interface OrgSupportingDoc {
+  name: string;
+  storage_path?: string;
+  url?: string;
+  doc_type?: string;
+  uploaded_at: string;
+}
+
+export interface OrgMouRecord {
+  title: string;
+  partner_name: string;
+  reference_no: string;
+  valid_from?: string;
+  valid_until?: string;
+  notes?: string;
+}
+
 export interface AwardingBody {
   id: string;
   slug: string;
@@ -8,11 +33,21 @@ export interface AwardingBody {
   official_website: string;
   contact_email: string;
   contact_phone: string;
+  registered_address?: string;
   recognition_reference: string;
   recognition_status: string;
   relationship_disclaimer: string;
   source_document_url: string;
   verification_status: string;
+  org_status?: OrgStatus;
+  decision_reason?: string;
+  authorised_sectors?: string[];
+  authorised_trades?: string[];
+  authorisation_valid_until?: string | null;
+  supporting_documents?: OrgSupportingDoc[];
+  mou_records?: OrgMouRecord[];
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
   last_verified_at: string | null;
   is_active: boolean;
   created_at: string;
@@ -27,6 +62,7 @@ export interface AssessmentAgency {
   official_website: string;
   contact_email: string;
   contact_phone: string;
+  registered_address?: string;
   empanelment_reference: string;
   associated_ab_ids: string[];
   assessment_procedures: string;
@@ -34,8 +70,81 @@ export interface AssessmentAgency {
   checklist_summary: string;
   relationship_disclaimer: string;
   verification_status: string;
+  org_status?: OrgStatus;
+  decision_reason?: string;
+  authorised_sectors?: string[];
+  authorised_trades?: string[];
+  empanelment_valid_until?: string | null;
+  assessment_capacity?: number;
+  supporting_documents?: OrgSupportingDoc[];
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
   last_verified_at: string | null;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AbAaAssociation {
+  id: string;
+  awarding_body_id: string;
+  assessment_agency_id: string;
+  agreement_reference: string;
+  authorised_sectors: string[];
+  valid_from: string | null;
+  valid_until: string | null;
+  status: 'pending' | 'active' | 'expired' | 'revoked';
+  decision_reason: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssessorAgencyAssociation {
+  id: string;
+  assessor_id: string;
+  assessment_agency_id: string;
+  assessor_reg_ref: string;
+  sector_expertise: string[];
+  trade_expertise: string[];
+  credential_verified: boolean;
+  association_status: 'pending' | 'active' | 'suspended' | 'ended';
+  verification_notes: string;
+  verified_by: string | null;
+  verified_at: string | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CertificationProcessingStatus =
+  | 'not_eligible'
+  | 'awaiting_assessor_sign_off'
+  | 'ready_for_submission'
+  | 'submitted_to_ab'
+  | 'under_ab_review'
+  | 'additional_info_requested'
+  | 'certification_approved'
+  | 'certification_not_approved'
+  | 'certificate_issued';
+
+export interface CertificationTrackingRecord {
+  id: string;
+  candidate_id: string;
+  framework_id: string;
+  awarding_body_id: string | null;
+  assessment_agency_id: string | null;
+  assessment_id: string;
+  assessor_signed_off: boolean;
+  submitted_to_ab_at: string | null;
+  external_reference_no: string;
+  processing_status: CertificationProcessingStatus;
+  ab_decision_received_at: string | null;
+  ab_decision_notes: string;
+  certificate_reference: string;
+  certificate_issue_date: string | null;
+  updated_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -58,6 +167,7 @@ export interface ExperienceRecord {
   end_date: string | null;
   duration_months: number;
   activities: string;
+  original_activities?: string;
   tasks_performed: string;
   tools_used: string;
   techniques_applied: string;
@@ -119,7 +229,7 @@ export interface CompetencyGap {
   related_experience: string;
   matched_skill_name: string;
   similarity_score: number;
-  gap_status: 'partial_match' | 'unmatched' | 'missing_evidence';
+  gap_status: 'partial_match' | 'unmatched' | 'missing_evidence' | 'not_yet_demonstrated' | 'awaiting_human_verification';
   missing_evidence: string;
   demonstration_requirement: string;
   created_at: string;

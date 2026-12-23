@@ -645,6 +645,10 @@ export function AdminQualificationsTab({
                         <span>Code: {fw.qualification_code || 'Demo / Unassigned'}</span>
                         <span>{fw.level_label || 'NSQF unspecified'}</span>
                         <span>Version: v{fw.framework_version || '1.0'}</span>
+                        <span>
+                          AB:{' '}
+                          {awardingBodies.find((a) => a.id === fw.awarding_body_id)?.name || 'Unassigned'}
+                        </span>
                         <span>{fwComps.length} unit(s)</span>
                         <span>Used in {usedCount} assessment(s)</span>
                       </div>

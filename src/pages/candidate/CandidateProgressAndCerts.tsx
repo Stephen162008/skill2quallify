@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Download,
@@ -9,13 +9,16 @@ import {
   CheckCircle2,
   ShieldAlert,
   HelpCircle,
+  AlertTriangle,
+  ArrowRight,
+  Send,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import {
   INDIA_STATES_AND_DISTRICTS,
   INDIA_STATES_SORTED,
 } from '../../data/indiaLocations';
-import { downloadPdfReport } from '../../services/api';
+import { downloadPdfReport, runSemanticQualificationMatching } from '../../services/api';
 import { AssessmentStatusBadge } from '../../components/StatusBadges';
 import type {
   Assessment,
@@ -415,6 +418,8 @@ export function CandidateProfileSection({
   profile,
   trade,
   yearsExperience,
+  experiences = [],
+  hasExistingMatches = false,
   onReload,
   onBanner,
 }: {
@@ -422,6 +427,8 @@ export function CandidateProfileSection({
   profile: ExtendedProfile | null;
   trade: string;
   yearsExperience: number;
+  experiences?: ExperienceRecord[];
+  hasExistingMatches?: boolean;
   onReload: () => Promise<void>;
   onBanner: (b: { type: 'success' | 'error' | 'info'; text: string } | null) => void;
 }) {
@@ -436,10 +443,19 @@ export function CandidateProfileSection({
   const [primaryTrade, setPrimaryTrade] = useState(trade || 'Electrician');
   const [years, setYears] = useState(yearsExperience || 0);
   const [saving, setSaving] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [pendingTradeConfirm, setPendingTradeConfirm] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submittedMonths = experiences.reduce((acc, e) => acc + Math.max(0, Number(e.duration_months || 0)), 0);
+  const submittedYears = Math.round((submittedMonths / 12) * 10) / 10;
+  const durationMismatch =
+    experiences.length > 0 && Math.abs(submittedYears - Number(years || 0)) >= 0.5;
+
+  const latestExpLocation = experiences.find((e) => e.location)?.location || '';
+
+  const performSave = async (recalculateMatches: boolean) => {
     setSaving(true);
+    setValidationError(null);
     onBanner(null);
     try {
       const { error: pErr } = await supabase
@@ -451,7 +467,7 @@ export function CandidateProfileSection({
           district: district.trim(),
           location: location.trim(),
           education_background: education.trim(),
-          occupational_background: occupation.trim(),
+          occupational_background: occupation.trim() || primaryTrade,
           preferred_language: language,
           updated_at: new Date().toISOString(),
         })
@@ -469,29 +485,132 @@ export function CandidateProfileSection({
       );
       if (cpErr) throw cpErr;
 
+      if (recalculateMatches) {
+        await supabase
+          .from('qualification_matches')
+          .update({ is_stale: true })
+          .eq('user_id', userId);
+        try {
+          await runSemanticQualificationMatching();
+          await onReload();
+          onBanner({
+            type: 'success',
+            text: `Profile updated to "${primaryTrade}" and qualification matches & competency gaps were recalculated.`,
+          });
+          return;
+        } catch {
+          await onReload();
+          onBanner({
+            type: 'info',
+            text: `Profile updated to "${primaryTrade}". Re-run Semantic Matching in Qualification Options when the local backend is running.`,
+          });
+          return;
+        }
+      }
+
       await onReload();
       onBanner({ type: 'success', text: 'Candidate profile updated.' });
     } catch (err) {
       onBanner({ type: 'error', text: err instanceof Error ? err.message : 'Failed to update profile.' });
     } finally {
       setSaving(false);
+      setPendingTradeConfirm(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+
+    if (fullName.trim().length < 2) {
+      setValidationError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    const digits = phone.replace(/\D/g, '');
+    if (phone.trim() && (digits.length < 10 || digits.length > 13)) {
+      setValidationError('Please enter a valid 10-digit Indian mobile number (or leave blank).');
+      return;
+    }
+    if (Number(years) < 0 || Number(years) > 60) {
+      setValidationError('Total years of experience must be between 0 and 60.');
+      return;
+    }
+
+    const tradeChanged = primaryTrade.trim().toLowerCase() !== (trade || '').trim().toLowerCase();
+    if (tradeChanged && hasExistingMatches && !pendingTradeConfirm) {
+      setPendingTradeConfirm(true);
+      return;
+    }
+
+    await performSave(tradeChanged && hasExistingMatches);
   };
 
   return (
     <form onSubmit={handleSubmit} className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-5">
       <div>
         <h2 className="text-[16px] font-medium text-[#111827]">My Profile</h2>
-        <p className="text-[13px] text-[#475569] mt-0.5">Keep your personal, contact, and occupational background up to date.</p>
+        <p className="text-[13px] text-[#475569] mt-0.5">Keep your personal, contact, and occupational background consistent with your submitted experience.</p>
       </div>
+
+      {validationError && (
+        <div className="p-3 rounded-[8px] bg-[#FEF2F2] border border-[#FECACA] text-[13px] text-[#B91C1C]">
+          {validationError}
+        </div>
+      )}
+
+      {durationMismatch && (
+        <div className="p-3.5 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] text-[13px] text-[#92400E] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+            <span>
+              Your submitted experience totals <strong>{submittedYears} years ({submittedMonths} months)</strong>, while your profile currently shows <strong>{years} years</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setYears(submittedYears)}
+            className="h-8 px-3 rounded-[6px] bg-white border border-[#FDE68A] text-[12px] font-medium text-[#92400E] hover:bg-[#FEF3C7]"
+          >
+            Use {submittedYears} years
+          </button>
+        </div>
+      )}
+
+      {pendingTradeConfirm && (
+        <div className="p-4 rounded-[10px] bg-[#EFF6FF] border border-[#BFDBFE] text-[13px] text-[#1E3A8A] space-y-2.5">
+          <div className="font-medium">Confirm Primary Trade Change</div>
+          <p className="text-[12px]">
+            You changed your primary trade from <strong>{trade || 'unset'}</strong> to <strong>{primaryTrade}</strong>. Confirming will recalculate your qualification options and competency gaps for <strong>{primaryTrade}</strong>.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => performSave(true)}
+              className="h-8 px-3.5 rounded-[6px] bg-[#1D5FA7] text-white text-[12px] font-medium"
+            >
+              {saving ? 'Updating & recalculating...' : 'Confirm & Recalculate'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingTradeConfirm(false)}
+              className="h-8 px-3 rounded-[6px] bg-white border border-[#111827]/15 text-[#475569] text-[12px]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
-          <label className="block text-[13px] font-medium text-[#111827] mb-1">Full name</label>
-          <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+          <label className="block text-[13px] font-medium text-[#111827] mb-1">Full name *</label>
+          <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
         </div>
         <div>
-          <label className="block text-[13px] font-medium text-[#111827] mb-1">Email (registered)</label>
+          <label className="block text-[13px] font-medium text-[#111827] mb-1">Email (registered — read-only)</label>
           <input type="email" disabled value={profile?.email || ''} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/10 bg-[#F4F6F9] text-[14px] text-[#64748B]" />
+          <p className="text-[11px] text-[#64748B] mt-1">Linked to your login credentials and cannot be edited here.</p>
         </div>
         <div>
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Mobile number</label>
@@ -535,12 +654,12 @@ export function CandidateProfileSection({
         </div>
         <div>
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Town / Village / Location</label>
-          <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+          <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder={latestExpLocation || 'e.g. Gajuwaka'} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
         </div>
         <div>
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Primary Trade</label>
           <select value={primaryTrade} onChange={(e) => setPrimaryTrade(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white">
-            {['Tailor', 'Electrician', 'Plumber', 'Automotive', 'Welder', 'Carpenter', 'Other'].map((t) => (
+            {['Tailor', 'Electrician', 'Plumber', 'Automotive', 'Welder', 'Carpenter', 'Mason', 'Solar', 'Other'].map((t) => (
               <option key={t} value={t}>{t}</option>
             ))}
           </select>
@@ -553,8 +672,8 @@ export function CandidateProfileSection({
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Preferred language</label>
           <select value={language} onChange={(e) => setLanguage(e.target.value)} className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px] bg-white">
             <option value="English">English</option>
-            <option value="Hindi">Hindi (planned UI translation)</option>
-            <option value="Telugu">Telugu (planned UI translation)</option>
+            <option value="Hindi">Hindi (voice dictation supported)</option>
+            <option value="Telugu">Telugu (voice dictation supported)</option>
           </select>
         </div>
         <div>
@@ -563,35 +682,206 @@ export function CandidateProfileSection({
         </div>
         <div className="sm:col-span-2">
           <label className="block text-[13px] font-medium text-[#111827] mb-1">Occupational background</label>
-          <input type="text" value={occupation} onChange={(e) => setOccupation(e.target.value)} placeholder="e.g. 5 years informal residential wiring & tailoring" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
+          <input type="text" value={occupation} onChange={(e) => setOccupation(e.target.value)} placeholder="e.g. 4 years residential plumbing and pipe fitting" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
         </div>
       </div>
 
-      <button type="submit" disabled={saving} className="h-10 px-5 rounded-[8px] bg-[#1D5FA7] hover:bg-[#164A85] text-white text-[14px] font-medium">
+      <button type="submit" disabled={saving} className="h-10 px-5 rounded-[8px] bg-[#1D5FA7] hover:bg-[#164A85] disabled:opacity-50 text-white text-[14px] font-medium">
         {saving ? 'Saving...' : 'Save Profile'}
       </button>
     </form>
   );
 }
 
-export function CandidateHelpSection() {
+export function CandidateHelpSection({
+  userId,
+  onNavigate,
+  onBanner,
+}: {
+  userId?: string;
+  onNavigate?: (section: string) => void;
+  onBanner?: (b: { type: 'success' | 'error' | 'info'; text: string } | null) => void;
+}) {
+  const [category, setCategory] = useState('experience');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [tickets, setTickets] = useState<
+    { id: string; category: string; subject: string; status: string; created_at: string }[]
+  >([]);
+
+  useEffect(() => {
+    if (!userId) return;
+    void supabase
+      .from('support_requests')
+      .select('id, category, subject, status, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(10)
+      .then(({ data }) => {
+        if (data) setTickets(data);
+      });
+  }, [userId]);
+
+  const handleSubmitTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId || !subject.trim() || !message.trim()) return;
+    setSubmitting(true);
+    onBanner?.(null);
+    try {
+      const { data, error } = await supabase
+        .from('support_requests')
+        .insert({
+          user_id: userId,
+          category,
+          subject: subject.trim(),
+          message: message.trim(),
+          status: 'open',
+        })
+        .select('id, category, subject, status, created_at')
+        .single();
+      if (error) throw error;
+      if (data) setTickets((prev) => [data, ...prev]);
+      setSubject('');
+      setMessage('');
+      onBanner?.({ type: 'success', text: 'Your support request has been submitted. Our team will respond soon.' });
+    } catch (err) {
+      onBanner?.({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to submit support request right now.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
-    <div className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4 text-[14px] text-[#475569]">
-      <div className="flex items-center gap-2 text-[16px] font-medium text-[#111827]">
-        <HelpCircle className="w-5 h-5 text-[#1D5FA7]" strokeWidth={1.5} />
-        <span>Help &amp; Support</span>
+    <div className="space-y-5">
+      <div className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4 text-[14px] text-[#475569]">
+        <div className="flex items-center gap-2 text-[16px] font-medium text-[#111827]">
+          <HelpCircle className="w-5 h-5 text-[#1D5FA7]" strokeWidth={1.5} />
+          <span>Help &amp; Support</span>
+        </div>
+
+        <div className="p-4 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[13px] flex items-start gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+          <span>
+            <strong>Important:</strong> Submitting work experience or seeing an AI qualification match does <strong>not</strong> give you an official certificate. A trained human assessor must check your practical skills, and only a recognised Awarding Body can issue an official certificate.
+          </span>
+        </div>
+
+        {/* Functional quick-jump links */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            ['experience', 'My Experience', 'Add or edit your work history in 5 simple steps.'],
+            ['documents', 'My Documents', 'Upload work photos, employer letters, or records.'],
+            ['skills', 'Skills Identified', 'See potential skills found by AI and mark corrections.'],
+            ['qualifications', 'Qualification Options', 'Explore relevant qualifications for your trade.'],
+          ].map(([target, label, desc]) => (
+            <button
+              key={target}
+              type="button"
+              onClick={() => onNavigate?.(target)}
+              className="text-left p-3.5 rounded-[10px] bg-[#F4F6F9] hover:bg-[#EAF1F8] border border-[#111827]/10 transition-colors space-y-1"
+            >
+              <div className="text-[13px] font-medium text-[#0B2545] flex items-center justify-between">
+                <span>{label}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#1D5FA7]" strokeWidth={1.5} />
+              </div>
+              <p className="text-[12px] text-[#475569]">{desc}</p>
+            </button>
+          ))}
+        </div>
+
+        {/* Plain-language FAQs */}
+        <div className="space-y-3 pt-2 border-t border-[#111827]/10">
+          <h3 className="text-[14px] font-medium text-[#111827]">Frequently Asked Questions (Simple Guide)</h3>
+          <div className="space-y-2.5 text-[13px]">
+            <div className="p-3.5 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/8">
+              <div className="font-medium text-[#111827]">1. What is the difference between AI Skills, Practical Assessment, and Official Certification?</div>
+              <p className="text-[#475569] mt-1">
+                <strong>AI Skill Identification</strong> only reads your story and suggests potential skills. <strong>Practical Assessment</strong> is done in person by an authorised human assessor who watches your work and asks oral questions. <strong>Official Certification</strong> is decided and issued only by a recognised Awarding Body.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/8">
+              <div className="font-medium text-[#111827]">2. Who is an Authorised Assessor and what is an Awarding Body?</div>
+              <p className="text-[#475569] mt-1">
+                An <strong>Authorised Assessor</strong> is a qualified person approved to evaluate your hands-on skills against a standard. An <strong>Awarding Body</strong> (such as a Sector Skill Council) is the recognised organisation that reviews assessment results and issues official certificates.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/8">
+              <div className="font-medium text-[#111827]">3. What if AI lists a skill wrongly or misses something?</div>
+              <p className="text-[#475569] mt-1">
+                Open <strong>Skills Identified</strong> and click <strong>Needs correction</strong> on that skill to add a short note. You can also update your work details in <strong>My Experience</strong> and refresh your skills anytime.
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="p-4 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[13px] flex items-start gap-2">
-        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
-        <span>
-          <strong>Reminder:</strong> Submitting work experience or running AI skill identification does not automatically grant a qualification or certificate. Practical evaluation by an authorised assessor and Awarding Body review are required.
-        </span>
-      </div>
-      <ul className="space-y-2 text-[13px]">
-        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" strokeWidth={1.5} /><span>Start in <strong>My Experience</strong> to describe your work in plain words.</span></li>
-        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" strokeWidth={1.5} /><span>Upload supporting photos or letters in <strong>My Documents</strong>.</span></li>
-        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" strokeWidth={1.5} /><span>Run <strong>Skills Identified</strong> and <strong>Qualification Options</strong> to see potential matches and gaps.</span></li>
-      </ul>
+
+      {/* Support Request Form */}
+      <form onSubmit={handleSubmitTicket} className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-4">
+        <div>
+          <h3 className="text-[15px] font-medium text-[#111827]">Need help? Send a Support Request</h3>
+          <p className="text-[12px] text-[#64748B] mt-0.5">
+            Write your question in simple words. Our support coordinator will review your request.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px] bg-white"
+          >
+            <option value="experience">Experience &amp; Documents</option>
+            <option value="skills">AI Skills &amp; Matching</option>
+            <option value="assessment">Assessment &amp; Assessor</option>
+            <option value="account">Account &amp; Profile</option>
+            <option value="other">Other Question</option>
+          </select>
+          <input
+            type="text"
+            required
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder="Short topic (e.g. Unable to upload photo) *"
+            className="sm:col-span-2 h-10 px-3 rounded-[8px] border border-[#111827]/15 text-[13px]"
+          />
+        </div>
+        <textarea
+          rows={3}
+          required
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="Describe what help you need..."
+          className="w-full p-3 rounded-[8px] border border-[#111827]/15 text-[13px]"
+        />
+        <button
+          type="submit"
+          disabled={submitting || !subject.trim() || !message.trim()}
+          className="h-9 px-4 rounded-[8px] bg-[#1D5FA7] hover:bg-[#164A85] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center gap-1.5"
+        >
+          <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
+          <span>{submitting ? 'Sending...' : 'Submit Support Request'}</span>
+        </button>
+
+        {tickets.length > 0 && (
+          <div className="pt-3 border-t border-[#111827]/10 space-y-2">
+            <div className="text-[12px] font-medium text-[#475569]">Your recent support requests ({tickets.length})</div>
+            {tickets.map((t) => (
+              <div key={t.id} className="p-3 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/8 flex items-center justify-between gap-2 text-[12px]">
+                <div>
+                  <span className="font-medium text-[#111827]">{t.subject}</span>
+                  <span className="text-[#64748B] ml-2">({t.category})</span>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D5FA7] text-[11px] font-medium capitalize">
+                  {t.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </form>
     </div>
   );
 }

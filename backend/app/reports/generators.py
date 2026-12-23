@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.reports.pdf_builder import InstitutionalPDFBuilder
@@ -15,6 +16,60 @@ SUPPORTED_REPORT_TYPES = {
     "certificate-access": "Certificate Access Record",
     "admin-analytics": "Platform Administrator Analytics Report",
 }
+
+
+def _resolve_candidate_summary(
+    prof: Dict[str, Any],
+    cp: Dict[str, Any],
+    exps: List[Dict[str, Any]],
+) -> Dict[str, str]:
+    """
+    Single consistent candidate summary resolver used across all candidate PDF reports
+    so duration, trade, and location always reconcile with the Dashboard.
+    """
+    total_months = sum(max(0, int(e.get("duration_months") or 0)) for e in exps)
+    cp_years = float(cp.get("years_experience") or 0)
+    if total_months > 0:
+        years_val = round(total_months / 12.0, 1)
+        duration_label = f"{years_val} years ({total_months} months from {len(exps)} experience record(s))"
+    elif cp_years > 0:
+        duration_label = f"{cp_years} years (from profile declaration)"
+    else:
+        duration_label = "0 years (not yet declared)"
+
+    # Location: combine profile fields, falling back to latest submitted experience location
+    prof_loc_parts = [
+        str(prof.get("location") or "").strip(),
+        str(prof.get("district") or "").strip(),
+        str(prof.get("state") or "").strip(),
+    ]
+    prof_loc = ", ".join(p for p in prof_loc_parts if p)
+    exp_loc = next((str(e.get("location") or "").strip() for e in exps if str(e.get("location") or "").strip()), "")
+    effective_loc = prof_loc or exp_loc or "Not provided"
+
+    trade = str(cp.get("trade") or "").strip()
+    if not trade and exps:
+        trade = str(exps[0].get("occupation") or exps[0].get("job_role") or "").strip()
+
+    return {
+        "full_name": str(prof.get("full_name") or "Not provided"),
+        "email": str(prof.get("email") or "Not provided"),
+        "phone": str(prof.get("phone") or "Not provided"),
+        "trade": trade or "Not specified",
+        "location": effective_loc,
+        "duration": duration_label,
+    }
+
+
+def _fw_source_label(fw: Dict[str, Any]) -> str:
+    if fw.get("source_status_label"):
+        return str(fw["source_status_label"])
+    vs = fw.get("verification_status")
+    if vs == "ab_verified":
+        return "Verified Awarding Body qualification"
+    if vs == "public_reference_verified" or fw.get("is_verified"):
+        return "Public NQR/SSC catalog reference (rubric illustrative)"
+    return "Illustrative demo criteria (not an official qualification)"
 
 
 def generate_report_pdf(
@@ -34,6 +89,7 @@ def generate_report_pdf(
     sb = user.sb
     title = SUPPORTED_REPORT_TYPES[report_type]
     cand_id = target_user_id or (user.id if user.role == "candidate" else None)
+    generated_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     pdf = InstitutionalPDFBuilder(
         title=title,
@@ -41,7 +97,7 @@ def generate_report_pdf(
     )
     pdf.add_notice_box(
         "IMPORTANT BOUNDARY NOTICE: Skill2Qualify is an RPL support platform and does NOT issue official "
-        "certificates. AI-identified skills and semantic matches are unverified suggestions only. "
+        "certificates. AI-identified skills and semantic matches are preliminary unverified suggestions only. "
         "Authorised human assessors verify demonstrated competencies, and recognised Awarding Bodies (AB) "
         "hold sole official certification authority."
     )
@@ -56,95 +112,170 @@ def generate_report_pdf(
         gaps = sb.select("competency_gaps", filters={"user_id": f"eq.{uid}"})
         assessments = sb.select("assessments", filters={"candidate_id": f"eq.{uid}"})
         docs = sb.select("candidate_evidence_files", filters={"user_id": f"eq.{uid}"})
+        fws_map = {f["id"]: f for f in sb.select("qualification_frameworks")}
+        abs_map = {a["id"]: a["name"] for a in sb.select("awarding_bodies")}
 
-        pdf.add_section("1. Candidate Profile")
+        summary = _resolve_candidate_summary(prof, cp, exps)
+        has_stale = any(s.get("is_stale") for s in skills) or any(m.get("is_stale") for m in matches)
+
+        if has_stale:
+            pdf.add_notice_box(
+                "DATA FRESHNESS NOTE: Experience or profile details were updated after the last AI skill/matching run. "
+                "Re-run Skills Identified and Semantic Matching in the portal for refreshed suggestions."
+            )
+
+        pdf.add_section("1. Candidate Profile & Report Metadata")
         pdf.add_kv_pairs([
-            ("Full Name", prof.get("full_name", "")),
-            ("Email", prof.get("email", "")),
-            ("Primary Trade", cp.get("trade", "Not specified")),
-            ("Location", f"{prof.get('district', '')} {prof.get('state', '')} {prof.get('location', '')}".strip() or "Not provided"),
-            ("Years of Experience", str(cp.get("years_experience", 0))),
-            ("Supporting Documents", f"{len(docs)} uploaded file(s)"),
+            ("Report Generated", generated_iso),
+            ("Full Name", summary["full_name"]),
+            ("Email", summary["email"]),
+            ("Primary Trade", summary["trade"]),
+            ("Location", summary["location"]),
+            ("Experience Duration", summary["duration"]),
+            ("Supporting Documents", f"{len(docs)} uploaded file(s) (candidate-submitted, unverified unless assessor-verified)"),
+            ("Summary Counts", f"{len(exps)} experience(s) | {len(skills)} AI potential skill(s) | {len(matches)} qualification match(es) | {len(gaps)} competency gap(s)"),
         ])
 
-        pdf.add_section("2. Submitted Work Experience (Candidate-Provided / Unverified)")
+        pdf.add_section(f"2. Submitted Work Experience ({len(exps)} Record(s) — Candidate-Provided / Unverified)")
         if exps:
-            for e in exps[:8]:
+            for e in exps:
+                tech = f" | Techniques: {e.get('techniques_applied')}" if e.get("techniques_applied") else ""
+                tools = f" | Tools: {e.get('tools_used')}" if e.get("tools_used") else ""
+                loc = f" | Location: {e.get('location')}" if e.get("location") else ""
+                orig = str(e.get("original_activities") or "").strip()
+                act = str(e.get("activities") or e.get("tasks_performed") or "").strip()
+                orig_note = f" | Original candidate note: {orig}" if orig and orig != act else ""
                 pdf.add_bullet(
-                    f"{e.get('job_role')} ({e.get('experience_type')}, {e.get('duration_months')} months) at {e.get('organisation') or 'Independent'}: {e.get('activities') or e.get('tasks_performed')}"
+                    f"{e.get('job_role')} ({e.get('experience_type')}, {e.get('duration_months')} months) "
+                    f"at {e.get('organisation') or 'Independent'}{loc}: {act}{orig_note}{tools}{tech}"
                 )
         else:
             pdf.add_paragraph("No structured experience entries recorded yet.")
 
-        pdf.add_section("3. AI-Identified Potential Skills (Ollama Gemma4:26B — Unverified)")
+        pdf.add_section(f"3. AI-Identified Potential Skills ({len(skills)} Skill(s) — Ollama Gemma4:26B, Unverified)")
         if skills:
-            for sk in skills[:15]:
+            for sk in skills:
+                excerpt = sk.get("source_excerpt") or sk.get("related_activity") or ""
+                excerpt_txt = f" | Source statement: \"{excerpt}\"" if excerpt else ""
+                fb = sk.get("candidate_feedback") or ""
+                fb_txt = f" | Candidate feedback: {fb}" if fb else ""
                 pdf.add_bullet(
-                    f"[{sk.get('category')}] {sk.get('skill_name')} — {sk.get('description')} (Assessor review: {sk.get('assessor_review_status', 'pending')})"
+                    f"[{sk.get('category')}] {sk.get('skill_name')} — {sk.get('description')}"
+                    f"{excerpt_txt}{fb_txt} (Assessor review: {sk.get('assessor_review_status', 'pending')})"
                 )
         else:
             pdf.add_paragraph("No AI potential skills generated yet.")
 
-        pdf.add_section("4. Semantic Qualification Matches (MiniLM + Python Engine — Preliminary)")
+        pdf.add_section(f"4. Semantic Qualification Matches ({len(matches)} Pathway(s) — Preliminary Advisory Only)")
         if matches:
-            for m in matches[:5]:
+            for m in matches:
+                fw = fws_map.get(m.get("framework_id"), {})
+                fw_title = fw.get("title") or "Qualification"
+                fw_code = fw.get("qualification_code") or "Illustrative Demo"
+                nsqf = fw.get("level_label") or "NSQF unspecified"
+                ab_name = abs_map.get(fw.get("awarding_body_id"), "Not specified")
+                source_lbl = _fw_source_label(fw)
                 pdf.add_bullet(
-                    f"Classification: {m.get('classification')} | Similarity Score: {round(float(m.get('overall_score', 0)) * 100)}% | "
+                    f"{fw_title} ({fw_code} | {nsqf} | Source: {source_lbl} | AB Ref: {ab_name}) — "
+                    f"Classification: {str(m.get('classification', '')).replace('_', ' ')} | "
+                    f"Overall Alignment: {round(float(m.get('overall_score', 0)) * 100)}% | "
                     f"Potential: {m.get('matched_count')}, Partial: {m.get('partial_count')}, Unmatched: {m.get('unmatched_count')}"
                 )
         else:
             pdf.add_paragraph("No qualification matching run recorded yet.")
 
-        pdf.add_section("5. Competency Gaps Requiring Practical Demonstration")
+        pdf.add_section(f"5. Competency Gaps Requiring Practical Demonstration ({len(gaps)} Item(s))")
         if gaps:
-            for g in gaps[:10]:
-                pdf.add_bullet(f"{g.get('competency_code')} {g.get('competency_title')} [{g.get('gap_status')}]: {g.get('missing_evidence')}")
+            for g in gaps:
+                fw = fws_map.get(g.get("framework_id"), {})
+                fw_tag = f"{fw.get('title', 'Qualification')} ({fw.get('qualification_code') or 'Illustrative'})"
+                pdf.add_bullet(
+                    f"[{str(g.get('gap_status', '')).replace('_', ' ')}] {g.get('competency_code')} {g.get('competency_title')} "
+                    f"({fw_tag}) — {g.get('missing_evidence')} | Required: {g.get('demonstration_requirement')}"
+                )
         else:
             pdf.add_paragraph("No competency gaps logged yet.")
 
-        pdf.add_section("6. Human Assessor Decisions & Outcomes")
+        pdf.add_section(f"6. Human Assessor Decisions & Outcomes ({len(assessments)} Assessment(s))")
         if assessments:
             for a in assessments:
+                fw = fws_map.get(a.get("framework_id"), {})
                 pdf.add_bullet(
-                    f"Status: {a.get('status')} | Signed Off: {'Yes' if a.get('signed_off') else 'No'} | "
-                    f"Recommendation: {a.get('overall_recommendation') or 'Pending'} | AB Decision: {a.get('ab_decision_status', 'not_submitted')}"
+                    f"{fw.get('title', 'Assessment')} | Status: {a.get('status')} | "
+                    f"Signed Off by Human Assessor: {'Yes' if a.get('signed_off') else 'No'} | "
+                    f"Recommendation: {a.get('overall_recommendation') or 'Pending'} | "
+                    f"External AB Decision: {a.get('ab_decision_status', 'not_submitted')}"
                 )
         else:
             pdf.add_paragraph("No formal human assessment completed yet.")
 
     elif report_type == "qualification-matching":
         uid = cand_id or user.id
+        prof = (sb.select("profiles", filters={"id": f"eq.{uid}"}, limit=1) or [{}])[0]
+        cp = (sb.select("candidate_profiles", filters={"user_id": f"eq.{uid}"}, limit=1) or [{}])[0]
+        exps = sb.select("experiences", filters={"user_id": f"eq.{uid}"}, order="created_at.desc")
         matches = sb.select("qualification_matches", filters={"user_id": f"eq.{uid}"}, order="overall_score.desc")
         fws = {f["id"]: f for f in sb.select("qualification_frameworks")}
-        pdf.add_section("Semantic Qualification Matching Results (MiniLM + Python Matching Engine)")
+        abs_map = {a["id"]: a["name"] for a in sb.select("awarding_bodies")}
+        summary = _resolve_candidate_summary(prof, cp, exps)
+
+        pdf.add_section("Candidate & Matching Context")
+        pdf.add_kv_pairs([
+            ("Report Generated", generated_iso),
+            ("Candidate", summary["full_name"]),
+            ("Primary Trade", summary["trade"]),
+            ("Experience Duration", summary["duration"]),
+            ("Location", summary["location"]),
+            ("Total Pathways Evaluated", str(len(matches))),
+        ])
         pdf.add_paragraph("Note: Semantic similarity scores are preliminary exploration aids, NOT assessment marks or certification eligibility.")
+        if not matches:
+            pdf.add_paragraph("No semantic qualification matches recorded yet.")
         for m in matches:
             fw = fws.get(m["framework_id"], {})
-            pdf.add_section(f"{fw.get('title', 'Qualification')} ({fw.get('qualification_code') or 'Illustrative'})")
+            ab_name = abs_map.get(fw.get("awarding_body_id"), "Not specified")
+            pdf.add_section(f"{fw.get('title', 'Qualification')} ({fw.get('qualification_code') or 'Illustrative Demo'})")
             pdf.add_kv_pairs([
                 ("NSQF Level", fw.get("level_label") or "Not specified"),
-                ("Source Verification", fw.get("source_status_label") or fw.get("verification_status", "")),
-                ("Classification", m.get("classification", "")),
-                ("Overall Score", f"{round(float(m.get('overall_score', 0)) * 100)}%"),
+                ("Awarding Body Reference", ab_name),
+                ("Source Status", _fw_source_label(fw)),
+                ("Classification", str(m.get("classification", "")).replace("_", " ")),
+                ("Overall Score", f"{round(float(m.get('overall_score', 0)) * 100)}% (Potential: {m.get('matched_count')}, Partial: {m.get('partial_count')}, Unmatched: {m.get('unmatched_count')})"),
                 ("Embedding Model", m.get("embedding_model", "")),
                 ("Assessor Review", m.get("assessor_review_status", "pending")),
             ])
             for comp in (m.get("competency_breakdown") or []):
                 pdf.add_bullet(
-                    f"{comp.get('competency_code')} {comp.get('competency_title')}: {comp.get('classification')} "
+                    f"{comp.get('competency_code')} {comp.get('competency_title')}: {str(comp.get('classification', '')).replace('_', ' ')} "
                     f"({round(float(comp.get('combined_score', 0)) * 100)}%) — {comp.get('explanation')}"
                 )
 
     elif report_type == "competency-gap":
         uid = cand_id or user.id
+        prof = (sb.select("profiles", filters={"id": f"eq.{uid}"}, limit=1) or [{}])[0]
+        cp = (sb.select("candidate_profiles", filters={"user_id": f"eq.{uid}"}, limit=1) or [{}])[0]
+        exps = sb.select("experiences", filters={"user_id": f"eq.{uid}"}, order="created_at.desc")
         gaps = sb.select("competency_gaps", filters={"user_id": f"eq.{uid}"})
-        pdf.add_section("Skills Yet to Be Demonstrated (Competency Gap Analysis)")
+        fws = {f["id"]: f for f in sb.select("qualification_frameworks")}
+        summary = _resolve_candidate_summary(prof, cp, exps)
+
+        pdf.add_section(f"Skills Yet to Be Demonstrated ({len(gaps)} Item(s))")
+        pdf.add_kv_pairs([
+            ("Report Generated", generated_iso),
+            ("Candidate", summary["full_name"]),
+            ("Primary Trade", summary["trade"]),
+            ("Experience Duration", summary["duration"]),
+            ("Location", summary["location"]),
+        ])
         if not gaps:
             pdf.add_paragraph("No competency gap records found. Run qualification matching first.")
         for g in gaps:
+            fw = fws.get(g.get("framework_id"), {})
+            fw_label = f"{fw.get('title', 'Qualification')} ({fw.get('qualification_code') or 'Illustrative Demo'} — {_fw_source_label(fw)})"
             pdf.add_bullet(
-                f"[{g.get('gap_status')}] {g.get('competency_code')} — {g.get('competency_title')} | "
-                f"Missing Evidence: {g.get('missing_evidence')} | Required Demonstration: {g.get('demonstration_requirement')}"
+                f"[{str(g.get('gap_status', '')).replace('_', ' ')}] {g.get('competency_code')} — {g.get('competency_title')} | "
+                f"Qualification: {fw_label} | Closest Skill: {g.get('matched_skill_name') or 'None'} ({round(float(g.get('similarity_score', 0)) * 100)}%) | "
+                f"Gap Detail: {g.get('missing_evidence')} | Required Demonstration: {g.get('demonstration_requirement')}"
             )
 
     elif report_type in ("assessor-evaluation", "assessment-summary"):
@@ -159,7 +290,9 @@ def generate_report_pdf(
             comps = {c["id"]: c for c in sb.select("framework_competencies", filters={"framework_id": f"eq.{a['framework_id']}"})}
             pdf.add_section(f"Assessment: {cand.get('full_name') or cand.get('email', '')} — {fw.get('title', '')}")
             pdf.add_kv_pairs([
+                ("Report Generated", generated_iso),
                 ("Qualification Code", fw.get("qualification_code") or "Illustrative demo"),
+                ("Source Status", _fw_source_label(fw)),
                 ("Framework Version", fw.get("framework_version") or "1.0"),
                 ("Assessment Status", a.get("status", "")),
                 ("Signed Off by Human Assessor", "Yes" if a.get("signed_off") else "No"),
@@ -230,6 +363,7 @@ def generate_report_pdf(
 
         pdf.add_section("Platform Operations Summary (Live Supabase Data)")
         pdf.add_kv_pairs([
+            ("Report Generated", generated_iso),
             ("Total Candidates", str(sum(1 for p in profiles if p.get("role") == "candidate"))),
             ("Registered Assessors", str(sum(1 for p in profiles if p.get("role") == "assessor"))),
             ("Approved Active Assessors", str(sum(1 for p in profiles if p.get("role") == "assessor" and p.get("assessor_approved")))),

@@ -18,6 +18,7 @@ class ExtractedSkillItem(BaseModel):
     category: str = Field(..., min_length=2, max_length=80)
     description: str = Field(..., min_length=5, max_length=400)
     related_activity: str = Field(default="", max_length=300)
+    source_excerpt: str = Field(default="", max_length=400)
     reason: str = Field(..., min_length=5, max_length=400)
     tools_mentioned: List[str] = Field(default_factory=list)
 

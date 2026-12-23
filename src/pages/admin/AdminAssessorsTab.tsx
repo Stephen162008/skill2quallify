@@ -1,8 +1,14 @@
 import { useMemo, useState } from 'react';
-import { UserCheck, UserX, XCircle, ShieldPlus, X } from 'lucide-react';
+import { UserCheck, UserX, XCircle, ShieldPlus, X, Building2, CheckCircle2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { AdminConfirmModal } from './AdminConfirmModal';
-import type { AssessorAssignment, ExtendedProfile } from '../../types/platform';
+import type {
+  Assessment,
+  AssessmentAgency,
+  AssessorAgencyAssociation,
+  AssessorAssignment,
+  ExtendedProfile,
+} from '../../types/platform';
 
 export type AssessorFilterKey = 'all' | 'pending' | 'approved' | 'disabled';
 
@@ -11,6 +17,9 @@ export function AdminAssessorsTab({
   initialFilter = 'all',
   profiles,
   assignments,
+  agencies = [],
+  assessorAssociations = [],
+  assessments = [],
   onReload,
   onBanner,
 }: {
@@ -18,6 +27,9 @@ export function AdminAssessorsTab({
   initialFilter?: AssessorFilterKey;
   profiles: ExtendedProfile[];
   assignments: AssessorAssignment[];
+  agencies?: AssessmentAgency[];
+  assessorAssociations?: AssessorAgencyAssociation[];
+  assessments?: Assessment[];
   onReload: () => Promise<void>;
   onBanner: (b: { type: 'success' | 'error'; text: string } | null) => void;
 }) {
@@ -28,6 +40,71 @@ export function AdminAssessorsTab({
   } | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Assessor <-> Assessment Agency association panel
+  const [assocAssessorId, setAssocAssessorId] = useState<string | null>(null);
+  const [assocAgencyId, setAssocAgencyId] = useState('');
+  const [assocRegRef, setAssocRegRef] = useState('');
+  const [assocTrades, setAssocTrades] = useState('');
+  const [assocCredVerified, setAssocCredVerified] = useState(true);
+  const [assocNotes, setAssocNotes] = useState('');
+
+  const agencyMap = useMemo(() => new Map(agencies.map((a) => [a.id, a])), [agencies]);
+
+  const handleSaveAssessorAgency = async (assessor: ExtendedProfile) => {
+    if (!assocAgencyId) {
+      onBanner({ type: 'error', text: 'Please select an approved Assessment Agency.' });
+      return;
+    }
+    const ag = agencyMap.get(assocAgencyId);
+    if (ag && (ag.org_status || 'pending_verification') !== 'approved') {
+      onBanner({
+        type: 'error',
+        text: 'Cannot associate an assessor with an unapproved Assessment Agency.',
+      });
+      return;
+    }
+    setBusy(true);
+    onBanner(null);
+    try {
+      const { error } = await supabase.from('assessor_agency_associations').insert({
+        assessor_id: assessor.id,
+        assessment_agency_id: assocAgencyId,
+        assessor_reg_ref: assocRegRef.trim() || assessor.assessor_reg_id || '',
+        sector_expertise: assessor.assessor_sector ? [assessor.assessor_sector] : [],
+        trade_expertise: assocTrades
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        credential_verified: assocCredVerified,
+        association_status: 'active',
+        verification_notes: assocNotes.trim(),
+        verified_by: assocCredVerified ? adminId : null,
+        verified_at: assocCredVerified ? new Date().toISOString() : null,
+      });
+      if (error) throw error;
+
+      await supabase.from('audit_logs').insert({
+        actor_id: adminId,
+        actor_role: 'admin',
+        action: 'assessor_agency_associated',
+        entity_type: 'assessor_agency_associations',
+        entity_id: assessor.id,
+        summary: `Associated assessor "${assessor.full_name || assessor.email}" with AA "${ag?.name || 'Agency'}" (credentials verified: ${assocCredVerified})`,
+      });
+      setAssocAssessorId(null);
+      setAssocAgencyId('');
+      setAssocRegRef('');
+      setAssocTrades('');
+      setAssocNotes('');
+      onBanner({ type: 'success', text: 'Assessor association and credential verification saved.' });
+      await onReload();
+    } catch (err) {
+      onBanner({ type: 'error', text: err instanceof Error ? err.message : 'Association failed.' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Structured review flow to grant assessor access (replaces one-click Promote)
   const [grantModalOpen, setGrantModalOpen] = useState(false);
@@ -284,7 +361,95 @@ export function AdminAssessorsTab({
                       {activeAssigned.length === 0
                         ? 'None currently assigned'
                         : activeAssigned.map((c) => c.full_name || c.email).join(', ')}
+                      {' · '}
+                      <strong>Active workload:</strong>{' '}
+                      {assessments.filter((asmt) => asmt.assessor_id === a.id && !asmt.signed_off).length} assessment(s)
                     </div>
+
+                    {/* Associated Assessment Agency & Credential Verification */}
+                    {(() => {
+                      const myAssocs = assessorAssociations.filter(
+                        (x) => x.assessor_id === a.id && x.association_status === 'active'
+                      );
+                      return (
+                        <div className="text-[12px] text-[#334155] flex flex-wrap items-center gap-2 pt-0.5">
+                          <Building2 className="w-3.5 h-3.5 text-[#1D5FA7]" strokeWidth={1.5} />
+                          {myAssocs.length === 0 ? (
+                            <span className="text-[#64748B]">No Assessment Agency associated</span>
+                          ) : (
+                            myAssocs.map((assoc) => (
+                              <span key={assoc.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E3A8A] text-[11px]">
+                                {agencyMap.get(assoc.assessment_agency_id)?.name || 'Agency'}
+                                {assoc.credential_verified && (
+                                  <CheckCircle2 className="w-3 h-3 text-[#15803D]" />
+                                )}
+                              </span>
+                            ))
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssocAssessorId(assocAssessorId === a.id ? null : a.id);
+                              setAssocRegRef(a.assessor_reg_id || '');
+                            }}
+                            className="text-[11px] text-[#1D5FA7] hover:underline"
+                          >
+                            {assocAssessorId === a.id ? 'Close' : '+ Associate Agency'}
+                          </button>
+                        </div>
+                      );
+                    })()}
+
+                    {assocAssessorId === a.id && (
+                      <div className="mt-2 p-3 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/10 space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <select
+                            value={assocAgencyId}
+                            onChange={(e) => setAssocAgencyId(e.target.value)}
+                            className="h-8 px-2 rounded border border-[#111827]/15 text-[12px] bg-white"
+                          >
+                            <option value="">Select approved AA...</option>
+                            {agencies.map((ag) => (
+                              <option key={ag.id} value={ag.id}>
+                                {ag.name} ({ag.org_status || 'pending'})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={assocRegRef}
+                            onChange={(e) => setAssocRegRef(e.target.value)}
+                            placeholder="Assessor reg ref"
+                            className="h-8 px-2.5 rounded border border-[#111827]/15 text-[12px] bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={assocTrades}
+                            onChange={(e) => setAssocTrades(e.target.value)}
+                            placeholder="Trade expertise (comma-separated)"
+                            className="h-8 px-2.5 rounded border border-[#111827]/15 text-[12px] bg-white"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-[12px] text-[#334155]">
+                            <input
+                              type="checkbox"
+                              checked={assocCredVerified}
+                              onChange={(e) => setAssocCredVerified(e.target.checked)}
+                            />
+                            <span>Credentials &amp; trade expertise verified by admin</span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleSaveAssessorAgency(a)}
+                            className="h-8 px-3 rounded-[6px] bg-[#0B2545] text-white text-[12px] font-medium"
+                          >
+                            Save Association
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">

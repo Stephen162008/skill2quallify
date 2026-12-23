@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Edit3,
@@ -11,6 +11,8 @@ import {
   Sparkles,
   RotateCcw,
   X,
+  AlertTriangle,
+  FileText,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { enhanceActivityWithAi } from '../../services/api';
@@ -69,6 +71,44 @@ function calculateDurationMonths(startStr: string, endStr: string): number | nul
   return Math.min(600, Math.max(1, rawMonths));
 }
 
+const WORD_NUMBERS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  fifteen: 15,
+  eighteen: 18,
+  twenty: 20,
+};
+
+function extractMentionedDurationMonths(text: string): { months: number; snippet: string } | null {
+  if (!text) return null;
+  const numYears = text.match(/\b(\d+(?:\.\d+)?)\s*(?:\+\s*)?(?:years?|yrs?)\b/i);
+  if (numYears) {
+    return { months: Math.round(parseFloat(numYears[1]) * 12), snippet: numYears[0] };
+  }
+  const numMonths = text.match(/\b(\d+)\s*(?:months?|mos?)\b/i);
+  if (numMonths) {
+    return { months: parseInt(numMonths[1], 10), snippet: numMonths[0] };
+  }
+  const wordYears = text.match(
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s+(?:years?|yrs?)\b/i
+  );
+  if (wordYears) {
+    const val = WORD_NUMBERS[wordYears[1].toLowerCase()];
+    if (val) return { months: val * 12, snippet: wordYears[0] };
+  }
+  return null;
+}
+
 export function CandidateExperienceSection({
   userId,
   isOnline,
@@ -114,6 +154,27 @@ export function CandidateExperienceSection({
   const [responsibilities, setResponsibilities] = useState('');
   const [attachFile, setAttachFile] = useState<File | null>(null);
   const [attachDesc, setAttachDesc] = useState('');
+  const [attachPreviewUrl, setAttachPreviewUrl] = useState<string | null>(null);
+  const [confirmBeforeSubmit, setConfirmBeforeSubmit] = useState(false);
+  const [durationConfirmed, setDurationConfirmed] = useState(false);
+
+  useEffect(() => {
+    if (!attachFile) {
+      setAttachPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(attachFile);
+    setAttachPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [attachFile]);
+
+  const narrativeDuration = useMemo(
+    () => extractMentionedDurationMonths(`${activities} ${responsibilities}`),
+    [activities, responsibilities]
+  );
+  const hasDurationConflict = Boolean(
+    narrativeDuration && Math.abs(narrativeDuration.months - Number(durationMonths || 0)) >= 6
+  );
 
   const rolePresets = useMemo(() => getPresetsForRole(jobRole), [jobRole]);
   const useStructuredDropdowns = expType !== 'other' && jobRole.trim().length >= 2;
@@ -143,6 +204,8 @@ export function CandidateExperienceSection({
   const resetForm = () => {
     setEditing(null);
     setStep(0);
+    setConfirmBeforeSubmit(false);
+    setDurationConfirmed(false);
     setExpType('employment');
     setJobRole('');
     setOccupation('');
@@ -252,6 +315,22 @@ export function CandidateExperienceSection({
       setStep(2);
       return;
     }
+    if (status === 'submitted' && hasDurationConflict && !durationConfirmed) {
+      onBanner({
+        type: 'error',
+        text: 'Please resolve or confirm the conflicting experience duration in the Review screen before submitting.',
+      });
+      setStep(4);
+      return;
+    }
+    if (status === 'submitted' && !confirmBeforeSubmit) {
+      onBanner({
+        type: 'error',
+        text: 'Please tick the confirmation checkbox in Step 5 before submitting your experience.',
+      });
+      setStep(4);
+      return;
+    }
 
     setSaving(true);
     onBanner(null);
@@ -292,12 +371,18 @@ export function CandidateExperienceSection({
         return;
       }
 
+      const originalTextToSave =
+        originalActivitiesBeforeAi !== null
+          ? originalActivitiesBeforeAi.trim()
+          : editing?.original_activities || '';
+
       let savedExpId = editing?.id || null;
       if (editing) {
         const { error } = await supabase
           .from('experiences')
           .update({
             ...payload,
+            original_activities: originalTextToSave,
             version: (editing.version || 1) + 1,
             updated_at: new Date().toISOString(),
           })
@@ -307,7 +392,11 @@ export function CandidateExperienceSection({
       } else {
         const { data, error } = await supabase
           .from('experiences')
-          .insert({ user_id: userId, ...payload })
+          .insert({
+            user_id: userId,
+            ...payload,
+            original_activities: originalTextToSave,
+          })
           .select('id')
           .single();
         if (error) throw error;
@@ -338,6 +427,47 @@ export function CandidateExperienceSection({
           description: attachDesc.trim(),
           verification_status: 'submitted',
         });
+      }
+
+      // Synchronise candidate_profiles duration (and fill blank trade/location) so Profile, Dashboard & PDF stay consistent
+      if (status === 'submitted') {
+        const { data: allUserExps } = await supabase
+          .from('experiences')
+          .select('duration_months, status')
+          .eq('user_id', userId);
+        const totalMonths = (allUserExps || []).reduce(
+          (acc, r) => acc + Math.max(0, Number(r.duration_months || 0)),
+          0
+        );
+        const syncedYears = Math.round((totalMonths / 12) * 10) / 10;
+        const cpUpdate: Record<string, unknown> = {
+          user_id: userId,
+          years_experience: syncedYears,
+          updated_at: new Date().toISOString(),
+        };
+        if (!candidateProfile?.trade && (effectiveOccupation || jobRole.trim())) {
+          cpUpdate.trade = effectiveOccupation || jobRole.trim();
+        }
+        await supabase.from('candidate_profiles').upsert(cpUpdate, { onConflict: 'user_id' });
+
+        // Sync state/district/location into profiles if currently blank
+        if (selectedState || selectedDistrict || composedLocation) {
+          const { data: profRow } = await supabase
+            .from('profiles')
+            .select('state, district, location')
+            .eq('id', userId)
+            .maybeSingle();
+          const profPatch: Record<string, string> = {};
+          if (!profRow?.state && selectedState) profPatch.state = selectedState;
+          if (!profRow?.district && selectedDistrict) profPatch.district = selectedDistrict;
+          if (!profRow?.location && composedLocation) profPatch.location = composedLocation;
+          if (Object.keys(profPatch).length > 0) {
+            await supabase
+              .from('profiles')
+              .update({ ...profPatch, updated_at: new Date().toISOString() })
+              .eq('id', userId);
+          }
+        }
       }
 
       // Mark prior AI skills & matches stale so outdated results are clearly flagged
@@ -812,7 +942,7 @@ export function CandidateExperienceSection({
               </p>
               {!isOnline && (
                 <div className="p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A] text-[12px] text-[#92400E]">
-                  File attachments require internet connectivity. You can submit your text experience offline now and upload documents in "My Documents" once online.
+                  File attachments require internet connectivity. You can submit your text experience offline now and upload documents in &ldquo;My Documents&rdquo; once online.
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -825,19 +955,173 @@ export function CandidateExperienceSection({
                   <input type="text" value={attachDesc} onChange={(e) => setAttachDesc(e.target.value)} placeholder="e.g. Photo of completed work or employer letter" className="w-full h-11 px-3 rounded-[8px] border border-[#111827]/15 text-[14px]" />
                 </div>
               </div>
+              {attachFile && attachPreviewUrl && (
+                <div className="p-3 rounded-[8px] bg-[#F8FAFC] border border-[#111827]/10 flex items-center gap-3">
+                  {attachFile.type.startsWith('image/') ? (
+                    <img
+                      src={attachPreviewUrl}
+                      alt={attachFile.name}
+                      className="w-16 h-16 rounded-[6px] object-cover border border-[#111827]/10 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-[6px] bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center shrink-0">
+                      <FileText className="w-5 h-5 text-[#1D5FA7]" strokeWidth={1.5} />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 text-[12px]">
+                    <div className="font-medium text-[#111827] truncate">{attachFile.name}</div>
+                    <div className="text-[#64748B]">{(attachFile.size / 1024).toFixed(0)} KB · Ready to upload</div>
+                    <a
+                      href={attachPreviewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[#1D5FA7] hover:underline inline-block mt-0.5"
+                    >
+                      Open preview
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachFile(null)}
+                    className="h-7 px-2 rounded text-[11px] text-[#B91C1C] hover:bg-[#FEF2F2]"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {step === 4 && (
-            <div className="bg-[#F4F6F9] rounded-[10px] border border-[#111827]/10 p-4 space-y-2 text-[13px]">
-              <div className="font-medium text-[#0B2545] text-[14px]">Review before submitting</div>
-              <div><strong>Type:</strong> {EXP_TYPES.find((t) => t.value === expType)?.label}</div>
-              <div><strong>Role / Occupation:</strong> {jobRole || '—'} {effectiveOccupation ? `(${effectiveOccupation})` : ''}</div>
-              <div><strong>Organisation / Duration:</strong> {effectiveOrganisation || 'Independent'} · {durationMonths} months</div>
-              {composedLocation && <div><strong>Location:</strong> {composedLocation}</div>}
-              <div><strong>Activities:</strong> {activities || '—'}</div>
-              {toolsUsed && <div><strong>Tools:</strong> {toolsUsed}</div>}
-              {attachFile && <div><strong>Attached document:</strong> {attachFile.name}</div>}
+            <div className="space-y-4 text-[13px]">
+              <div className="bg-[#F4F6F9] rounded-[10px] border border-[#111827]/10 p-4 space-y-3">
+                <div className="font-medium text-[#0B2545] text-[14px]">Review all submitted details before final submission</div>
+
+                {/* Section 1: Experience Type */}
+                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#111827]/8">
+                  <div>
+                    <strong>1. Experience Type:</strong> {EXP_TYPES.find((t) => t.value === expType)?.label}
+                  </div>
+                  <button type="button" onClick={() => setStep(0)} className="text-[12px] text-[#1D5FA7] hover:underline shrink-0">
+                    Edit
+                  </button>
+                </div>
+
+                {/* Section 2: Work Details */}
+                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#111827]/8">
+                  <div className="space-y-1">
+                    <div><strong>2. Role / Occupation:</strong> {jobRole || '—'}{effectiveOccupation ? ` (${effectiveOccupation})` : ''}</div>
+                    <div><strong>Organisation:</strong> {effectiveOrganisation || 'Independent'}</div>
+                    <div>
+                      <strong>Duration:</strong> {durationMonths} months ({(Number(durationMonths || 0) / 12).toFixed(1)} years)
+                      {startDate ? ` · Start: ${startDate}` : ''}
+                      {endDate ? ` · End: ${endDate}` : startDate ? ' · Current' : ''}
+                    </div>
+                    {composedLocation && <div><strong>Location:</strong> {composedLocation}</div>}
+                  </div>
+                  <button type="button" onClick={() => setStep(1)} className="text-[12px] text-[#1D5FA7] hover:underline shrink-0">
+                    Edit
+                  </button>
+                </div>
+
+                {/* Section 3: Activities, Tools, Techniques & Responsibilities */}
+                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#111827]/8">
+                  <div className="space-y-1.5">
+                    <div><strong>3. Activities &amp; Tasks:</strong> {activities || '—'}</div>
+                    {originalActivitiesBeforeAi && originalActivitiesBeforeAi.trim() !== activities.trim() && (
+                      <div className="text-[12px] text-[#475569] bg-white px-2.5 py-1.5 rounded-[6px] border border-[#111827]/10">
+                        <strong>Original candidate description (preserved):</strong> {originalActivitiesBeforeAi}
+                      </div>
+                    )}
+                    <div><strong>Tools &amp; Equipment:</strong> {toolsUsed || 'Not specified'}</div>
+                    <div><strong>Techniques &amp; Methods Applied:</strong> {techniquesApplied || 'Not specified'}</div>
+                    {responsibilities && <div><strong>Responsibilities &amp; Safety Habits:</strong> {responsibilities}</div>}
+                  </div>
+                  <button type="button" onClick={() => setStep(2)} className="text-[12px] text-[#1D5FA7] hover:underline shrink-0">
+                    Edit
+                  </button>
+                </div>
+
+                {/* Section 4: Document Preview */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-1.5 flex-1">
+                    <div><strong>4. Supporting Document:</strong> {attachFile ? attachFile.name : 'None attached in this step'}</div>
+                    {attachFile && attachPreviewUrl && (
+                      <div className="flex items-center gap-3 pt-1">
+                        {attachFile.type.startsWith('image/') ? (
+                          <img
+                            src={attachPreviewUrl}
+                            alt={attachFile.name}
+                            className="w-20 h-20 rounded-[6px] object-cover border border-[#111827]/15"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-[6px] bg-white border border-[#BFDBFE] flex items-center justify-center">
+                            <FileText className="w-5 h-5 text-[#1D5FA7]" strokeWidth={1.5} />
+                          </div>
+                        )}
+                        <div className="text-[12px] text-[#475569]">
+                          {attachDesc && <div>Note: {attachDesc}</div>}
+                          <a href={attachPreviewUrl} target="_blank" rel="noreferrer" className="text-[#1D5FA7] hover:underline">
+                            Preview attached file
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => setStep(3)} className="text-[12px] text-[#1D5FA7] hover:underline shrink-0">
+                    Edit
+                  </button>
+                </div>
+              </div>
+
+              {/* Duration conflict confirmation (never silently picks a value) */}
+              {hasDurationConflict && narrativeDuration && (
+                <div className="p-4 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] space-y-2.5">
+                  <div className="flex items-start gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                    <span>Please confirm your experience duration</span>
+                  </div>
+                  <p className="text-[12px]">
+                    Your Duration field says <strong>{durationMonths} months ({(Number(durationMonths) / 12).toFixed(1)} years)</strong>, while your written description mentions <strong>&ldquo;{narrativeDuration.snippet}&rdquo; ({narrativeDuration.months} months)</strong>. Choose which duration is correct so your profile and PDF reports stay consistent:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDurationMonths(narrativeDuration.months);
+                        setDurationConfirmed(true);
+                      }}
+                      className="h-8 px-3 rounded-[6px] bg-[#0B2545] text-white text-[12px] font-medium"
+                    >
+                      Use {narrativeDuration.months} months ({narrativeDuration.snippet})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDurationConfirmed(true)}
+                      className={`h-8 px-3 rounded-[6px] border text-[12px] font-medium ${
+                        durationConfirmed
+                          ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                          : 'bg-white border-[#FDE68A] text-[#92400E]'
+                      }`}
+                    >
+                      {durationConfirmed ? `Confirmed: keep ${durationMonths} months` : `Keep ${durationMonths} months`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Explicit final submission confirmation */}
+              <label className="flex items-start gap-2.5 p-3.5 rounded-[8px] bg-white border border-[#111827]/12 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmBeforeSubmit}
+                  onChange={(e) => setConfirmBeforeSubmit(e.target.checked)}
+                  className="mt-0.5 rounded border-[#111827]/25"
+                />
+                <span className="text-[12px] text-[#334155]">
+                  I confirm that the work details, duration, and documents above are accurate. I understand that submitted experience is self-declared and requires practical verification by an authorised human assessor.
+                </span>
+              </label>
             </div>
           )}
 

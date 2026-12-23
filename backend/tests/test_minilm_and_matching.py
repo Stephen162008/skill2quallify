@@ -5,8 +5,10 @@ from backend.app.ai.gap_analysis.gaps import derive_competency_gaps
 from backend.app.ai.matching_engine.matcher import (
     DEFAULT_THRESHOLDS,
     classify_score,
+    filter_relevant_frameworks,
     match_candidate_against_frameworks,
 )
+from backend.app.ai.ollama.extractor import parse_and_validate_skills
 
 
 class TestMiniLMAndMatchingEngine(unittest.TestCase):
@@ -97,6 +99,110 @@ class TestMiniLMAndMatchingEngine(unittest.TestCase):
         )
         self.assertEqual(len(gaps), 2)
         self.assertEqual(gaps[0]["gap_status"], "missing_evidence")
+
+    def test_trade_specific_filtering_multi_trade(self):
+        all_frameworks = [
+            {"id": "fw-plumb", "title": "Plumber – General", "trade": "Plumber", "occupation": "Plumbing Installation"},
+            {"id": "fw-elec", "title": "Electrician Domestic Solutions", "trade": "Electrician", "occupation": "Electrical Wiring"},
+            {"id": "fw-tailor", "title": "Self Employed Tailor", "trade": "Tailor", "occupation": "Sewing / Tailoring"},
+            {"id": "fw-weld", "title": "Welder – Basic Arc", "trade": "Welder", "occupation": "Metal Fabrication"},
+        ]
+        # Plumber only gets Plumber
+        plumber_fws = filter_relevant_frameworks(all_frameworks, "Plumber", [])
+        self.assertEqual([f["id"] for f in plumber_fws], ["fw-plumb"])
+
+        # Electrician only gets Electrician
+        elec_fws = filter_relevant_frameworks(all_frameworks, "Electrician", [])
+        self.assertEqual([f["id"] for f in elec_fws], ["fw-elec"])
+
+        # Tailor only gets Tailor
+        tailor_fws = filter_relevant_frameworks(all_frameworks, "Tailor", [])
+        self.assertEqual([f["id"] for f in tailor_fws], ["fw-tailor"])
+
+    def test_evidence_aware_gap_and_ppe_guard(self):
+        frameworks = [
+            {
+                "id": "fw-plumb",
+                "title": "Plumber – General (NQR Public Reference)",
+                "trade": "Plumber",
+                "is_verified": True,
+                "verification_status": "public_reference_verified",
+            }
+        ]
+        competencies = [
+            {
+                "id": "c-pipe",
+                "framework_id": "fw-plumb",
+                "code": "PSC/N0104",
+                "title": "Install and repair PVC and CPVC water pipes",
+                "description": "Measure, cut, and join domestic water supply pipes and valves.",
+                "sort_order": 1,
+                "performance_criteria": ["Join pipes without leaks"],
+            },
+            {
+                "id": "c-ohs",
+                "framework_id": "fw-plumb",
+                "code": "PSC/N0136",
+                "title": "Workplace safety compliance and hazard regulation",
+                "description": "Maintain comprehensive workplace safety compliance and regulatory hazard procedures.",
+                "sort_order": 2,
+                "performance_criteria": ["Follow regulatory safety compliance"],
+            },
+        ]
+        comp_vecs = {
+            c["id"]: embedder.embed_texts([f"{c['title']}. {c['description']}"])[0]
+            for c in competencies
+        }
+        skills = [
+            {
+                "skill_name": "PVC pipe installation and leak repair",
+                "description": "Cutting and fitting PVC and CPVC plumbing pipes and valves.",
+                "source_excerpt": "I install and repair PVC pipes and valves in homes.",
+            },
+            {
+                "skill_name": "Uses protective gloves",
+                "description": "Wears gloves during work.",
+                "source_excerpt": "I wear gloves while working.",
+            },
+        ]
+        results = match_candidate_against_frameworks(
+            candidate_skills=skills,
+            candidate_experiences=[],
+            candidate_trade="Plumber",
+            frameworks=frameworks,
+            competencies=competencies,
+            comp_vectors=comp_vecs,
+            thresholds=DEFAULT_THRESHOLDS,
+        )
+        self.assertEqual(len(results), 1)
+        breakdown = results[0]["competency_breakdown"]
+        # Reconcile overall_score == exact arithmetic mean of per-competency combined_score
+        expected_mean = round(sum(b["combined_score"] for b in breakdown) / len(breakdown), 4)
+        self.assertAlmostEqual(results[0]["overall_score"], expected_mean, places=4)
+        # Wearing gloves alone must NOT be classified as a full potential_match for broad safety compliance
+        self.assertNotEqual(breakdown[1]["classification"], "potential_match")
+
+        # When supporting document is uploaded, potential_match becomes awaiting_human_verification
+        gaps_with_doc = derive_competency_gaps(
+            user_id="u-plumb",
+            match_id="m-plumb",
+            framework_id="fw-plumb",
+            competency_breakdown=breakdown,
+            competencies_by_id={c["id"]: c for c in competencies},
+            evidence_files=[{"original_filename": "pvc_pipe_work_photo.jpg", "description": "PVC pipe fitting"}],
+            framework=frameworks[0],
+        )
+        self.assertEqual(gaps_with_doc[0]["gap_status"], "awaiting_human_verification")
+
+    def test_skill_deduplication_normalization(self):
+        raw = """{
+          "identified_skills": [
+            {"skill_name": "Pipe Fitting", "category": "Technical Skills", "description": "Fitting water pipes.", "related_activity": "Fitting pipes", "source_excerpt": "I fit pipes", "reason": "Stated"},
+            {"skill_name": "pipe-fitting!", "category": "Technical Skills", "description": "Duplicate variant.", "related_activity": "Fitting pipes", "source_excerpt": "I fit pipes", "reason": "Stated"}
+          ]
+        }"""
+        deduped = parse_and_validate_skills(raw)
+        self.assertEqual(len(deduped), 1)
 
 
 if __name__ == "__main__":

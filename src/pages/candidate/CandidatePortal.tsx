@@ -390,6 +390,8 @@ export function CandidatePortal() {
           profile={fullProfile}
           trade={candProfile?.trade || 'Electrician'}
           yearsExperience={Number(candProfile?.years_experience || 0)}
+          experiences={experiences}
+          hasExistingMatches={matches.length > 0 || gaps.length > 0}
           onReload={async () => {
             await refreshProfile();
             await loadAll();
@@ -397,7 +399,11 @@ export function CandidatePortal() {
           onBanner={setBanner}
         />
       ) : (
-        <CandidateHelpSection />
+        <CandidateHelpSection
+          userId={userId}
+          onNavigate={setSection}
+          onBanner={setBanner}
+        />
       )}
     </PortalShell>
   );

@@ -101,28 +101,46 @@ def api_identify_skills(
         )
         run_id = run_rows[0]["id"] if run_rows else None
 
-        # Replace previous extracted skills for this candidate
+        # Preserve existing candidate feedback by normalized skill_name before refreshing
+        existing_skills = sb.select(
+            "candidate_identified_skills", filters={"user_id": f"eq.{user.id}"}
+        )
+        prev_feedback_by_key: Dict[str, Dict[str, str]] = {}
+        for prev in existing_skills:
+            k = " ".join(str(prev.get("skill_name") or "").lower().split())
+            if k and (prev.get("candidate_feedback") or prev.get("candidate_feedback_comment")):
+                prev_feedback_by_key[k] = {
+                    "candidate_feedback": str(prev.get("candidate_feedback") or ""),
+                    "candidate_feedback_comment": str(prev.get("candidate_feedback_comment") or ""),
+                }
+
+        # Replace previous extracted skills for this candidate (prevents duplicates on re-run)
         sb.delete("candidate_identified_skills", {"user_id": f"eq.{user.id}"})
         inserted_skills: List[Dict[str, Any]] = []
         if skills:
-            rows_to_insert = [
-                {
-                    "user_id": user.id,
-                    "experience_id": body.experience_id,
-                    "analysis_run_id": run_id,
-                    "category": s.category,
-                    "skill_name": s.skill_name,
-                    "description": s.description,
-                    "related_activity": s.related_activity,
-                    "reason": s.reason,
-                    "tools_mentioned": s.tools_mentioned,
-                    "model_name": settings.OLLAMA_MODEL,
-                    "is_stale": False,
-                    "candidate_feedback": "",
-                    "assessor_review_status": "pending",
-                }
-                for s in skills
-            ]
+            rows_to_insert = []
+            for s in skills:
+                k = " ".join(s.skill_name.lower().split())
+                saved_fb = prev_feedback_by_key.get(k, {})
+                rows_to_insert.append(
+                    {
+                        "user_id": user.id,
+                        "experience_id": body.experience_id,
+                        "analysis_run_id": run_id,
+                        "category": s.category,
+                        "skill_name": s.skill_name,
+                        "description": s.description,
+                        "related_activity": s.related_activity,
+                        "source_excerpt": s.source_excerpt or s.related_activity,
+                        "reason": s.reason,
+                        "tools_mentioned": s.tools_mentioned,
+                        "model_name": settings.OLLAMA_MODEL,
+                        "is_stale": False,
+                        "candidate_feedback": saved_fb.get("candidate_feedback", ""),
+                        "candidate_feedback_comment": saved_fb.get("candidate_feedback_comment", ""),
+                        "assessor_review_status": "pending",
+                    }
+                )
             inserted_skills = sb.insert("candidate_identified_skills", rows_to_insert)
 
         match_result: Optional[Dict[str, Any]] = None

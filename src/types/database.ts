@@ -53,8 +53,11 @@ export interface CandidateIdentifiedSkill {
   skill_name: string;
   description: string;
   related_activity: string;
+  source_excerpt?: string;
   reason: string;
   candidate_feedback: '' | 'accurate' | 'needs_correction';
+  candidate_feedback_comment?: string;
+  assessor_review_status?: string;
   model_name: string;
   is_stale: boolean;
   created_at: string;
