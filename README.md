@@ -10,7 +10,7 @@ Skill2Qualify is an end-to-end **AI-assisted Recognition of Prior Learning (RPL)
 
 ## 1. Architecture & Mandatory Technology Stack
 
-| Layer | Technology | Responsibility |
+| Layer | Technology | Responsibiliy |
 |---|---|---|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, React Router, Lucide Icons, PWA (`vite-plugin-pwa`) | Public Passport Seva-inspired institutional portal + 3 role workspaces (Candidate 13 sections, Assessor 14 sections, Administrator 19 sections) |
 | **Backend** | Python 3.12, FastAPI, Pydantic, Uvicorn (`backend/app/`) | JWT-verified REST API, Ollama orchestration, MiniLM embeddings, Python Matching Engine, Gap Analysis, Offline Sync, 8 Institutional PDF Reports |
