@@ -310,6 +310,17 @@ def generate_report_pdf(
                         f"Rubric Level: {ev.get('rubric_level') if ev.get('rubric_level') is not None else 'N/A'}/{ev.get('max_marks', 4)} | "
                         f"Observations: {ev.get('assessor_observations') or 'None'} | Comments: {ev.get('human_comments') or 'None'}"
                     )
+            pc_evals = sb.select("pc_evaluations", filters={"assessment_id": f"eq.{a['id']}"})
+            if pc_evals:
+                pcs_map = {p["id"]: p for p in sb.select("performance_criteria", filters={"framework_id": f"eq.{a['framework_id']}"})}
+                pdf.add_section(f"Performance Criteria (PC-Level) Evaluation ({len(pc_evals)} PC(s))")
+                for pe in pc_evals:
+                    pc = pcs_map.get(pe.get("pc_id"), {})
+                    marks_txt = f" | Marks: {pe.get('marks_awarded')}/{pe.get('max_marks')}" if pe.get("marks_awarded") is not None else ""
+                    pdf.add_bullet(
+                        f"{pc.get('pc_code', 'PC')} — {pc.get('official_wording', '')} | Decision: {str(pe.get('decision', '')).replace('_', ' ')}"
+                        f"{marks_txt} | Evidence: {pe.get('evidence_reference') or 'Direct observation'} | Remarks: {pe.get('assessor_remarks') or 'None'}"
+                    )
 
     elif report_type == "referral-report":
         filt = {"id": f"eq.{referral_id}"} if referral_id else ({"candidate_id": f"eq.{cand_id}"} if cand_id else {})

@@ -395,15 +395,101 @@ export interface ExtendedFrameworkCompetency {
   created_at: string;
 }
 
+export interface PerformanceCriterion {
+  id: string;
+  framework_id: string;
+  competency_id: string;
+  pc_code: string;
+  official_wording: string;
+  simplified_explanation: string;
+  assessment_method: string;
+  evidence_requirement: string;
+  requires_direct_observation: boolean;
+  max_marks_practical: number;
+  max_marks_theory: number;
+  source_reference: string;
+  framework_version: string;
+  is_verified: boolean;
+  sort_order: number;
+}
+
+export interface AssessmentStrategy {
+  id: string;
+  framework_id: string;
+  framework_version: string;
+  scoring_model: 'competency_pc_based' | 'marks_weighted' | 'hybrid_pc_and_marks';
+  practical_weight_pct: number | null;
+  theory_weight_pct: number | null;
+  viva_weight_pct: number | null;
+  min_passing_pct: number | null;
+  nos_min_passing_pct: number | null;
+  mandatory_practical_observation: boolean;
+  strategy_notes: string;
+  source_url: string;
+  source_status: 'official_verified' | 'public_reference_partial' | 'illustrative_demo';
+  last_verified_at: string | null;
+}
+
+export type PcDecision = 'competent' | 'not_yet_competent' | 'not_assessed';
+
+export interface PcEvaluation {
+  id: string;
+  assessment_id: string;
+  competency_id: string;
+  pc_id: string;
+  assessor_id: string;
+  decision: PcDecision;
+  marks_awarded: number | null;
+  max_marks: number | null;
+  assessment_method: string;
+  evidence_reference: string;
+  practical_observation: string;
+  assessor_remarks: string;
+  direct_observation_confirmed: boolean;
+  evaluated_at: string;
+  updated_at: string;
+}
+
+export interface CalibrationCase {
+  id: string;
+  title: string;
+  trade: string;
+  framework_id: string | null;
+  competency_id: string | null;
+  scenario_summary: string;
+  sample_evidence: string[];
+  pc_items: { code: string; label: string }[];
+  reference_decisions: Record<string, PcDecision>;
+  is_demo: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CalibrationSubmission {
+  id: string;
+  case_id: string;
+  assessor_id: string;
+  pc_decisions: Record<string, PcDecision>;
+  numeric_score: number | null;
+  remarks: string;
+  submitted_at: string;
+}
+
 export interface ExtendedProfile {
   id: string;
   email: string;
   full_name: string;
-  role: 'candidate' | 'assessor' | 'admin';
+  role: 'candidate' | 'assessor' | 'admin' | 'awarding_body' | 'assessment_agency';
+  awarding_body_id?: string | null;
+  assessment_agency_id?: string | null;
   assessor_approved: boolean;
   account_status?: 'active' | 'pending_verification' | 'disabled';
   assessor_reg_id?: string;
   assessor_sector?: string;
+  assessor_education?: string;
+  assessor_technical_qual?: string;
+  assessor_experience_years?: number;
+  assessor_status?: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended' | 'expired';
   phone: string;
   location: string;
   state?: string;

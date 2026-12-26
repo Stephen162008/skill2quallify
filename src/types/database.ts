@@ -1,4 +1,9 @@
-export type UserRole = 'candidate' | 'assessor' | 'admin';
+export type UserRole =
+  | 'candidate'
+  | 'assessor'
+  | 'admin'
+  | 'awarding_body'
+  | 'assessment_agency';
 
 export type AccountStatus = 'active' | 'pending_verification' | 'disabled';
 

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AppLayout } from '../components/Layout';
+import { PcEvaluationPanel } from '../components/PcEvaluationPanel';
 import {
   VOICE_LANGUAGES,
   VoiceDictationButton,
@@ -1143,6 +1144,17 @@ export function AssessmentWorkspace() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Official Performance Criteria (PC-Level Evaluation & Offline Pack) */}
+                  {assessment && activeComp && user?.id && (
+                    <PcEvaluationPanel
+                      assessmentId={assessment.id}
+                      competencyId={activeComp.id}
+                      frameworkId={assessment.framework_id}
+                      assessorId={user.id}
+                      isOnline={isOnline}
+                    />
+                  )}
 
                   {/* Assessor observations & evidence notes */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

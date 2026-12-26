@@ -48,6 +48,7 @@ import {
   AssessorAssessmentsAndScheduling,
   AssessorReportsAndHistory,
 } from './AssessorAssessmentSections';
+import { AssessorCalibrationPanel } from '../../components/AssessorCalibrationPanel';
 
 export function AssessorPortal() {
   const { profile, user, isOnline, refreshSyncCounts } = useAuth();
@@ -177,6 +178,7 @@ export function AssessorPortal() {
     { id: 'scheduling', label: 'Assessment Scheduling', icon: Calendar, group: 'Assessment' },
     { id: 'rubric', label: 'Rubric Evaluation', icon: Scale, group: 'Assessment' },
     { id: 'verification', label: 'Competency Verification', icon: BadgeCheck, group: 'Assessment' },
+    { id: 'calibration', label: 'Scoring Calibration', icon: Scale, group: 'Assessment' },
     { id: 'reports', label: 'Assessment Reports', icon: FileText, group: 'Records' },
     { id: 'history', label: 'Assessment History', icon: History, group: 'Records' },
     { id: 'notifications', label: 'Notifications', icon: Bell, group: 'Account', badge: unreadNotifs || undefined },
@@ -377,6 +379,8 @@ export function AssessorPortal() {
             ))
           )}
         </div>
+      ) : section === 'calibration' ? (
+        <AssessorCalibrationPanel assessorId={userId} />
       ) : (
         <div className="space-y-5">
           <div className="bg-white rounded-[12px] border border-[#111827]/10 p-6 space-y-2 text-[13px]">

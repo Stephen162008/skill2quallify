@@ -14,6 +14,8 @@ function getLoginPathForRoles(allowedRoles: UserRole[]): string {
     if (allowedRoles[0] === 'candidate') return '/login/candidate';
     if (allowedRoles[0] === 'assessor') return '/login/assessor';
     if (allowedRoles[0] === 'admin') return '/login/admin';
+    if (allowedRoles[0] === 'awarding_body') return '/login/ab';
+    if (allowedRoles[0] === 'assessment_agency') return '/login/aa';
   }
   return '/login';
 }
@@ -24,7 +26,7 @@ export function RoleProtectedRoute({ allowedRoles, children }: RoleProtectedRout
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center text-[14px] text-[#4B5565]">
-        Loading SkillBridge...
+        Loading Skill2Qualify...
       </div>
     );
   }
@@ -39,6 +41,10 @@ export function RoleProtectedRoute({ allowedRoles, children }: RoleProtectedRout
         ? '/admin'
         : profile.role === 'assessor'
         ? '/assessor'
+        : profile.role === 'awarding_body'
+        ? '/ab'
+        : profile.role === 'assessment_agency'
+        ? '/aa'
         : '/candidate';
     return (
       <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4">

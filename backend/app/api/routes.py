@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 
+from backend.app.ai.calibration import evaluate_calibration_case
 from backend.app.ai.embeddings.minilm import embedder, ensure_competency_embeddings
 from backend.app.ai.matching_engine.matcher import run_and_persist_semantic_matching
 from backend.app.ai.ollama.extractor import (
@@ -560,8 +561,8 @@ def api_download_report(
         )
     if report_type == "admin-analytics" and user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin role required for platform analytics report.")
-    if report_type == "assessor-evaluation" and user.role not in ("assessor", "admin"):
-        raise HTTPException(status_code=403, detail="Assessor or Admin role required.")
+    if report_type == "assessor-evaluation" and user.role not in ("assessor", "admin", "awarding_body", "assessment_agency"):
+        raise HTTPException(status_code=403, detail="Authorised assessment role required.")
 
     try:
         pdf_bytes, filename = generate_report_pdf(
@@ -577,5 +578,30 @@ def api_download_report(
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+    except SupabaseError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.get("/api/v1/calibration/stats/{case_id}")
+def api_calibration_stats(
+    case_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> Dict[str, Any]:
+    if user.role not in ("admin", "assessor", "assessment_agency"):
+        raise HTTPException(status_code=403, detail="Admin, Assessor, or Assessment Agency role required.")
+    sb = user.sb
+    try:
+        cases = sb.select("calibration_cases", filters={"id": f"eq.{case_id}"}, limit=1)
+        if not cases:
+            raise HTTPException(status_code=404, detail="Calibration case not found.")
+        case = cases[0]
+        subs = sb.select("calibration_submissions", filters={"case_id": f"eq.{case_id}"})
+        item_codes = [str(p.get("code", "")) for p in (case.get("pc_items") or []) if p.get("code")]
+        stats = evaluate_calibration_case(
+            item_codes=item_codes,
+            submissions=subs,
+            reference_decisions=case.get("reference_decisions") or {},
+        )
+        return {"case_id": case_id, "title": case.get("title", ""), **stats}
     except SupabaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)

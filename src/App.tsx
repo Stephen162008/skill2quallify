@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { CandidateLoginPage, CandidateSignupPage } from './pages/auth/CandidateAuthPages';
 import { AssessorLoginPage, AssessorSignupPage } from './pages/auth/AssessorAuthPages';
 import { AdminLoginPage } from './pages/auth/AdminLoginPage';
+import { AwardingBodyLoginPage, AssessmentAgencyLoginPage } from './pages/auth/OrgAuthPages';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/auth/PasswordResetPages';
 
 // Route-level code splitting for heavy portals, workspaces, and secondary info pages
@@ -47,6 +48,12 @@ const CompetencyProfilePage = lazy(() =>
 const AdminPortal = lazy(() =>
   import('./pages/admin/AdminGovernanceAndPortal').then((m) => ({ default: m.AdminPortal }))
 );
+const AwardingBodyPortal = lazy(() =>
+  import('./pages/ab/AwardingBodyPortal').then((m) => ({ default: m.AwardingBodyPortal }))
+);
+const AssessmentAgencyPortal = lazy(() =>
+  import('./pages/aa/AssessmentAgencyPortal').then((m) => ({ default: m.AssessmentAgencyPortal }))
+);
 
 function PageLoader() {
   return (
@@ -78,6 +85,8 @@ export function App() {
             <Route path="/login/assessor" element={<AssessorLoginPage />} />
             <Route path="/signup/assessor" element={<AssessorSignupPage />} />
             <Route path="/login/admin" element={<AdminLoginPage />} />
+            <Route path="/login/ab" element={<AwardingBodyLoginPage />} />
+            <Route path="/login/aa" element={<AssessmentAgencyLoginPage />} />
 
             {/* Shared password reset flow */}
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -111,8 +120,24 @@ export function App() {
             <Route
               path="/profile/:assessmentId"
               element={
-                <RoleProtectedRoute allowedRoles={['candidate', 'assessor', 'admin']}>
+                <RoleProtectedRoute allowedRoles={['candidate', 'assessor', 'admin', 'awarding_body', 'assessment_agency']}>
                   <CompetencyProfilePage />
+                </RoleProtectedRoute>
+              }
+            />
+            <Route
+              path="/ab/*"
+              element={
+                <RoleProtectedRoute allowedRoles={['awarding_body']}>
+                  <AwardingBodyPortal />
+                </RoleProtectedRoute>
+              }
+            />
+            <Route
+              path="/aa/*"
+              element={
+                <RoleProtectedRoute allowedRoles={['assessment_agency']}>
+                  <AssessmentAgencyPortal />
                 </RoleProtectedRoute>
               }
             />
